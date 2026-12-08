@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import type { Comparison } from '../main/compare';
 import type { ComposeProgress, ComposeSection } from '../main/compose';
+import type { ExportFormat } from '../main/exportDocument';
+import type { SectionReview } from '../main/review';
 import type { Board, DistillSlice } from '../main/distill';
-import type { ListingMark } from '../main/listings';
 import type { PdfDecision } from '../main/inspectPdf';
 import type { Slice } from '../main/slicePdf';
 import {
@@ -11,21 +13,12 @@ import {
   type CatalogModel,
   type ModelParameterValue,
 } from '../modelSelection';
-import { highlightSource, notedLineNumbers, type Token } from './highlight';
-
-function pageRange(start: number, end: number): string {
-  if (start === end) {
-    return `${start}`;
-  }
-  return `${start}\u2013${end}`;
-}
-
-function pagePhrase(start: number, end: number): string {
-  if (start === end) {
-    return `page ${start}`;
-  }
-  return `pages ${start}\u2013${end}`;
-}
+import { productName } from '../product';
+import { BoardView } from './Board';
+import { Dialog } from './Dialog';
+import { ComparisonView, comparisonSummary, ReviewPanel } from './Findings';
+import { pagePhrase, pageRange } from './format';
+import { PageDrawer } from './PageDrawer';
 
 function writingLine(slice: DistillSlice): string {
   const again = slice.attempt === 2 ? ' again' : '';
@@ -34,7 +27,7 @@ function writingLine(slice: DistillSlice): string {
 
 function missingStepLine(decision: PdfDecision | null, hasKey: boolean, modelId: string, folderPath: string): string {
   if (decision === null) {
-    return 'Choose a PDF.';
+    return 'Choose a document.';
   }
   if (!decision.accepted) {
     // The refusal is already on screen and says why this PDF cannot start.
@@ -55,9 +48,68 @@ function missingStepLine(decision: PdfDecision | null, hasKey: boolean, modelId:
 function sendSentence(slices: Slice[]): string {
   const checked = slices.filter((slice) => slice.checked);
   const pages = checked.reduce((sum, slice) => sum + (slice.pageEnd - slice.pageStart + 1), 0);
-  const sliceWord = checked.length === 1 ? 'slice' : 'slices';
+  const sliceWord = checked.length === 1 ? 'section' : 'sections';
   const pageWord = pages === 1 ? 'page' : 'pages';
   return `Confirm will send ${checked.length} ${sliceWord}, ${pages} ${pageWord}.`;
+}
+
+type JobKind = 'compose' | 'review' | 'compare';
+
+const jobTitles: Record<JobKind, string> = { compose: 'Compose', review: 'Review', compare: 'Compare' };
+const jobVerbs: Record<JobKind, string> = { compose: 'Reviewing', review: 'Checking', compare: 'Comparing' };
+
+type Theme = 'dark' | 'light' | 'system';
+
+function savedTheme(): Theme {
+  try {
+    const value = window.localStorage.getItem('theme');
+    return value === 'light' || value === 'system' ? value : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
+function findingCount(reviews: Record<string, SectionReview>): number {
+  return Object.values(reviews).reduce((sum, review) => sum + review.findings.length, 0);
+}
+
+function reviewDoneLine(reviews: Record<string, SectionReview>): string {
+  const total = findingCount(reviews);
+  const sections = Object.values(reviews).filter((review) => review.findings.length > 0).length;
+  if (total === 0) {
+    return 'Nothing to update was found.';
+  }
+  return `${total} ${total === 1 ? 'finding' : 'findings'} in ${sections} ${sections === 1 ? 'section' : 'sections'}.`;
+}
+
+function jobStatusLine(
+  kind: JobKind,
+  progress: ComposeProgress,
+  reviews: Record<string, SectionReview>,
+  comparison: Comparison | null,
+): string {
+  if (kind === 'compose') {
+    return composeStatusLine(progress);
+  }
+  if (progress.phase === 'cancelled') {
+    return 'Cancelled.';
+  }
+  if (progress.phase === 'failed') {
+    return kind === 'review' ? 'The review could not be finished.' : 'The versions could not be compared.';
+  }
+  if (progress.phase === 'done') {
+    if (kind === 'review') {
+      return reviewDoneLine(reviews);
+    }
+    return comparison ? comparisonSummary(comparison) : '';
+  }
+  if (progress.activeTitles.length === 1) {
+    return `${jobVerbs[kind]} ${progress.activeTitles[0]}`;
+  }
+  if (progress.activeTitles.length > 1) {
+    return `${jobVerbs[kind]} ${progress.activeTitles.length} sections`;
+  }
+  return '';
 }
 
 function composeStatusLine(progress: ComposeProgress): string {
@@ -65,7 +117,7 @@ function composeStatusLine(progress: ComposeProgress): string {
     return 'Setting the type';
   }
   if (progress.phase === 'done' && progress.pagesDone > 0) {
-    return 'The book is ready.';
+    return 'The document is ready.';
   }
   if (progress.phase === 'failed') {
     return 'The type could not be set.';
@@ -147,321 +199,6 @@ function unfinishedLine(done: number, failed: number, left: number): string {
   return parts.join(' \u00b7 ');
 }
 
-function proseParagraphs(text: string): string[] {
-  return text
-    .replaceAll('\r\n', '\n')
-    .replaceAll('\r', '\n')
-    .split(/\n[ \t]*\n/)
-    .map((paragraph) => paragraph.trim())
-    .filter((paragraph) => paragraph.length > 0);
-}
-
-function inlineNodes(text: string): ReactNode {
-  if (!text.includes('`')) {
-    return text;
-  }
-  const nodes: ReactNode[] = [];
-  const pattern = /`([^`]+)`/g;
-  let last = 0;
-  let index = 0;
-  for (const match of text.matchAll(pattern)) {
-    const start = match.index;
-    if (start > last) {
-      nodes.push(text.slice(last, start));
-    }
-    nodes.push(<code key={index} className="inline-code">{match[1]}</code>);
-    index += 1;
-    last = start + match[0].length;
-  }
-  if (last < text.length) {
-    nodes.push(text.slice(last));
-  }
-  return nodes.length > 0 ? nodes : text;
-}
-
-function Prose({ text }: { text: string }) {
-  return proseParagraphs(text).map((paragraph, index) => <p key={index}>{inlineNodes(paragraph)}</p>);
-}
-
-function PageChip({ page, onPage }: { page: number; onPage: (page: number) => void }) {
-  return (
-    <button type="button" className="page-chip" onClick={() => onPage(page)}>{`Page ${page}`}</button>
-  );
-}
-
-function PointArticle({
-  point,
-  onPage,
-}: {
-  point: Board['points'][number];
-  onPage: (page: number) => void;
-}) {
-  const example = point.example;
-  return (
-    <article>
-      <h3>{point.title}</h3>
-      <Prose text={point.explanation} />
-      <PageChip page={point.page} onPage={onPage} />
-      {example ? (
-        <aside className="example">
-          <Prose text={example.text} />
-          <PageChip page={example.page} onPage={onPage} />
-        </aside>
-      ) : null}
-    </article>
-  );
-}
-
-function SourceLine({ tokens, noted }: { tokens: Token[]; noted: boolean }) {
-  const className = noted ? 'line is-noted' : 'line';
-  return (
-    <span className={className}>{tokens.map((token, index) => (
-      <span key={index} className={`tok-${token.kind}`}>{token.text}</span>
-    ))}</span>
-  );
-}
-
-function CodeListing({
-  block,
-  onPage,
-}: {
-  block: Board['code'][number];
-  onPage: (page: number) => void;
-}) {
-  const lines = highlightSource(block.source, block.language);
-  const noted = notedLineNumbers(block.notes);
-  return (
-    <article className="listing">
-      <h3>{block.title}</h3>
-      <div className="listing-meta">
-        <span className="language">{block.language}</span>
-        <PageChip page={block.page} onPage={onPage} />
-      </div>
-      <pre><code>{lines.map((tokens, index) => (
-        <SourceLine key={index} tokens={tokens} noted={noted.has(index + 1)} />
-      ))}</code></pre>
-      {block.notes.length > 0 ? (
-        <ul className="notes">
-          {block.notes.map((note, index) => (
-            <li key={`${note.lines}-${index}`}>{`${note.lines} \u2014 ${note.why}`}</li>
-          ))}
-        </ul>
-      ) : null}
-    </article>
-  );
-}
-
-function FigureView({
-  figure,
-  bookPath,
-  revision,
-  onPage,
-}: {
-  figure: NonNullable<Board['figures']>[number];
-  bookPath: string;
-  revision: number | undefined;
-  onPage: (page: number) => void;
-}) {
-  const [source, setSource] = useState('');
-  useEffect(() => {
-    let cancelled = false;
-    setSource('');
-    void window.bookDistiller.readFigure(bookPath, figure.file).then((url) => {
-      if (!cancelled) {
-        setSource(url);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [bookPath, figure.file, revision]);
-  return (
-    <figure>
-      {source !== '' ? <img src={source} alt={figure.caption} /> : null}
-      <figcaption>{figure.caption}</figcaption>
-      <PageChip page={figure.page} onPage={onPage} />
-    </figure>
-  );
-}
-
-function PageListings({ listings }: { listings: ListingMark[] | undefined }) {
-  if (!listings || listings.length === 0) {
-    return null;
-  }
-  return (
-    <section className="page-listings" aria-label="Listings on the page">
-      <h2>Listings on the page</h2>
-      {listings.map((listing, index) => (
-        <article className="listing" key={`${index}-${listing.text}`}>
-          {listing.omitted ? <p className="omitted-mark">Omitted</p> : null}
-          <pre><code>{listing.text}</code></pre>
-        </article>
-      ))}
-    </section>
-  );
-}
-
-function BoardView({
-  board,
-  bookPath,
-  revision,
-  listings,
-  onPage,
-}: {
-  board: Board;
-  bookPath: string;
-  revision: number | undefined;
-  listings?: ListingMark[];
-  onPage: (page: number) => void;
-}) {
-  const figures = board.figures ?? [];
-  if (board.points.length === 0 && board.code.length === 0 && figures.length === 0) {
-    if (!listings || listings.length === 0) {
-      return <p>Those pages had no technical content.</p>;
-    }
-    return (
-      <div className="board" key={board.sectionId}>
-        <p>Those pages had no technical content.</p>
-        <PageListings listings={listings} />
-      </div>
-    );
-  }
-  const remembered = board.points.filter((point) => point.kind === 'must-remember');
-  const mechanics = board.points.filter((point) => point.kind === 'mechanics');
-  const later = board.points.filter((point) => point.kind === 'useful-later');
-  return (
-    <div className="board" key={board.sectionId}>
-      <div className="masthead">
-        <h2>{board.sectionTitle}</h2>
-        <p className="pages">{pageRange(board.pageStart, board.pageEnd)}</p>
-      </div>
-      {remembered.length > 0 ? (
-        <section className="summary" aria-label="Must remember">
-          <p className="eyebrow">Must remember</p>
-          {remembered.map((point, index) => (
-            <PointArticle key={`${point.kind}-${point.title}-${point.page}-${index}`} point={point} onPage={onPage} />
-          ))}
-        </section>
-      ) : null}
-      {mechanics.length > 0 ? (
-        <section className="mechanics">
-          <h2>Mechanics</h2>
-          {mechanics.map((point, index) => (
-            <PointArticle key={`${point.kind}-${point.title}-${point.page}-${index}`} point={point} onPage={onPage} />
-          ))}
-        </section>
-      ) : null}
-      {later.length > 0 ? (
-        <details className="later">
-          <summary><span>Useful later</span><span className="count">{later.length}</span></summary>
-          {later.map((point, index) => (
-            <PointArticle key={`${point.kind}-${point.title}-${point.page}-${index}`} point={point} onPage={onPage} />
-          ))}
-        </details>
-      ) : null}
-      {board.code.length > 0 ? (
-        <section className="code">
-          <h2>Code</h2>
-          {board.code.map((block, index) => (
-            <CodeListing key={`${block.title}-${block.page}-${index}`} block={block} onPage={onPage} />
-          ))}
-        </section>
-      ) : null}
-      {figures.length > 0 ? (
-        <section className="figures" aria-label="Figures">
-          <h2>Figures</h2>
-          {figures.map((figure) => (
-            <FigureView key={figure.file} figure={figure} bookPath={bookPath} revision={revision} onPage={onPage} />
-          ))}
-        </section>
-      ) : null}
-      <PageListings listings={listings} />
-    </div>
-  );
-}
-
-function PageDrawer({
-  pdfBytes,
-  page,
-  pageStart,
-  pageEnd,
-  onPage,
-}: {
-  pdfBytes: Uint8Array;
-  page: number;
-  pageStart: number;
-  pageEnd: number;
-  onPage: (page: number) => void;
-}) {
-  const frameRef = useRef<HTMLElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-
-  useEffect(() => {
-    const frame = frameRef.current;
-    const canvas = canvasRef.current;
-    if (!frame || !canvas) {
-      return;
-    }
-    let cancelled = false;
-    let destroyed = false;
-    const bytes = pdfBytes.slice();
-    let loading: { destroy: () => Promise<void> } | undefined;
-    const destroy = (): void => {
-      if (destroyed || !loading) {
-        return;
-      }
-      destroyed = true;
-      void loading.destroy();
-    };
-    void (async () => {
-      const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-      const worker = await import('pdfjs-dist/legacy/build/pdf.worker.mjs');
-      (globalThis as { pdfjsWorker?: { WorkerMessageHandler: unknown } }).pdfjsWorker = {
-        WorkerMessageHandler: worker.WorkerMessageHandler,
-      };
-      const opened = pdfjs.getDocument({ data: bytes, verbosity: 0 });
-      loading = opened;
-      try {
-        const pdf = await opened.promise;
-        if (cancelled) {
-          return;
-        }
-        const pdfPage = await pdf.getPage(page);
-        const width = frame.clientWidth;
-        const unscaled = pdfPage.getViewport({ scale: 1 });
-        const viewport = pdfPage.getViewport({ scale: width > 0 ? width / unscaled.width : 1 });
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
-        const context = canvas.getContext('2d');
-        if (!context || cancelled) {
-          return;
-        }
-        await pdfPage.render({ canvas, canvasContext: context, viewport }).promise;
-      } finally {
-        destroy();
-      }
-    })();
-    return () => {
-      cancelled = true;
-      destroy();
-    };
-  }, [pdfBytes, page]);
-
-  return (
-    <aside className="drawer" aria-label={`Page ${page}`} ref={frameRef}>
-      <canvas ref={canvasRef} />
-      <div className="drawer-nav">
-        <button type="button" onClick={() => onPage(Math.max(pageStart, page - 1))}>
-          Previous
-        </button>
-        <button type="button" onClick={() => onPage(Math.min(pageEnd, page + 1))}>
-          Next
-        </button>
-      </div>
-    </aside>
-  );
-}
-
 export function App() {
   const [decision, setDecision] = useState<PdfDecision | null>(null);
   const [pdfPath, setPdfPath] = useState('');
@@ -502,6 +239,15 @@ export function App() {
   const [hasComposedPdf, setHasComposedPdf] = useState(false);
   const [composePdfMessage, setComposePdfMessage] = useState('');
   const keyLocked = useRef(false);
+  const [jobKind, setJobKind] = useState<JobKind>('compose');
+  const [reviews, setReviews] = useState<Record<string, SectionReview>>({});
+  const [comparison, setComparison] = useState<Comparison | null>(null);
+  const [reportPath, setReportPath] = useState('');
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exported, setExported] = useState<{ message: string; filePath: string } | null>(null);
+  const [theme, setTheme] = useState<Theme>(savedTheme);
+  const exportMenu = useRef<HTMLDivElement>(null);
+  const compareInput = useRef<HTMLInputElement>(null);
   const [composeElapsedMs, setComposeElapsedMs] = useState(0);
   const composeTokenBaseline = useRef<number | null>(null);
   const composeStartedAt = useRef(0);
@@ -558,6 +304,48 @@ export function App() {
     );
     row?.scrollIntoView({ block: 'nearest' });
   }, [composeOpen, composeReviewingId]);
+
+  useEffect(() => {
+    const dark =
+      theme === 'dark' || (theme === 'system' && !window.matchMedia('(prefers-color-scheme: light)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    try {
+      window.localStorage.setItem('theme', theme);
+    } catch {
+      // The choice still holds for this session.
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    if (!exportOpen) {
+      return;
+    }
+    const close = (event: Event): void => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !exportMenu.current?.contains(event.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', close);
+    document.addEventListener('keydown', close);
+    return () => {
+      document.removeEventListener('pointerdown', close);
+      document.removeEventListener('keydown', close);
+    };
+  }, [exportOpen]);
+
+  useEffect(() => {
+    if (!settingsOpen) {
+      return;
+    }
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') {
+        setSettingsOpen(false);
+        settingsButton.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [settingsOpen]);
 
   useEffect(() => {
     if (!settingsOpen) {
@@ -687,7 +475,7 @@ export function App() {
     picked.current = false;
     setDrawer(null);
     setScreen('launchpad');
-    document.title = opened.accepted ? opened.title : 'Book Distiller';
+    document.title = opened.accepted ? opened.title : productName;
   }
 
   async function start(): Promise<void> {
@@ -739,9 +527,16 @@ export function App() {
       return opened.message;
     }
     if (opened.status !== 'opened') {
-      return 'This book folder could not be read.';
+      return 'This project folder could not be read.';
     }
     setBookPath(folder);
+    setReviews({});
+    setComparison(null);
+    setExported(null);
+    void window.bookDistiller
+      .readReviews(folder)
+      .then(setReviews)
+      .catch(() => undefined);
     setHasComposedPdf(opened.composedPdf);
     setComposeOpen(false);
     setComposeRunning(false);
@@ -836,6 +631,10 @@ export function App() {
       void window.bookDistiller.cancelDistill();
     }
     setBookPath('');
+    setReviews({});
+    setComparison(null);
+    setExported(null);
+    setExportOpen(false);
     setBookTitle('');
     setStudy([]);
     setOpenId(null);
@@ -861,7 +660,18 @@ export function App() {
     setOpenMessage('');
     picked.current = false;
     setScreen('launchpad');
-    document.title = 'Book Distiller';
+    document.title = productName;
+  }
+
+  // A run that threw leaves nothing writing: those sections go back to failed so Continue can take them.
+  function settleInterrupted(): void {
+    setStudy((current) =>
+      current.map((slice) =>
+        slice.status === 'writing'
+          ? { ...slice, status: 'failed', failureReason: 'network', failureDetail: 'the run stopped unexpectedly' }
+          : slice,
+      ),
+    );
   }
 
   async function confirm(): Promise<void> {
@@ -874,7 +684,7 @@ export function App() {
       resolved = await window.bookDistiller.resolveBookFolder(folderPath, pdfPath, decision.title);
     } catch {
       if (runId.current === id) {
-        setFolderMessage('Could not create a book folder.');
+        setFolderMessage('Could not create a project folder.');
       }
       return;
     }
@@ -882,6 +692,9 @@ export function App() {
       return;
     }
     setBookPath(resolved);
+    setReviews({});
+    setComparison(null);
+    setExported(null);
     setHasComposedPdf(false);
     setComposeOpen(false);
     setComposeProgress(null);
@@ -916,6 +729,10 @@ export function App() {
       if (!picked.current) {
         const latest = [...result.slices].reverse().find((slice) => slice.status === 'done' && slice.board);
         setOpenId(latest ? latest.id : null);
+      }
+    } catch {
+      if (runId.current === id) {
+        settleInterrupted();
       }
     } finally {
       if (runId.current === id) {
@@ -965,6 +782,10 @@ export function App() {
         return;
       }
       setStudy(result.slices);
+    } catch {
+      if (runId.current === id) {
+        settleInterrupted();
+      }
     } finally {
       if (runId.current === id) {
         setQueueRunning(false);
@@ -1021,6 +842,10 @@ export function App() {
       if (result.failure) {
         setRedoFailure(result.failureDetail ? `${result.failure}: ${result.failureDetail}` : result.failure);
       }
+    } catch {
+      if (runId.current === id) {
+        setRedoFailure('The section could not be written again.');
+      }
     } finally {
       if (runId.current === id) {
         setQueueRunning(false);
@@ -1029,8 +854,9 @@ export function App() {
     }
   }
 
-  async function startCompose(): Promise<void> {
+  function beginJob(kind: JobKind): number {
     const id = nextRun();
+    setJobKind(kind);
     setComposePdfMessage('');
     setComposeCancelling(false);
     composeTokenBaseline.current = tokenTotal;
@@ -1046,15 +872,33 @@ export function App() {
     });
     setComposeOpen(true);
     setComposeRunning(true);
+    return id;
+  }
+
+  function failJob(id: number): void {
+    if (runId.current !== id) {
+      return;
+    }
+    setComposeProgress((current) => ({
+      phase: 'failed',
+      pagesDone: current?.pagesDone ?? 0,
+      pagesTotal: current?.pagesTotal ?? 0,
+      activeTitles: [],
+      failedTitles: current?.failedTitles ?? [],
+      sections: current?.sections ?? [],
+    }));
+  }
+
+  function endJob(id: number): void {
+    if (runId.current === id) {
+      setComposeRunning(false);
+    }
+  }
+
+  async function startCompose(): Promise<void> {
+    const id = beginJob('compose');
     try {
-      const result = await window.bookDistiller.compose(
-        {
-          folderPath: bookPath,
-          modelId,
-          modelParams,
-        },
-        id,
-      );
+      const result = await window.bookDistiller.compose({ folderPath: bookPath, modelId, modelParams }, id);
       if (runId.current !== id) {
         return;
       }
@@ -1063,21 +907,74 @@ export function App() {
         setHasComposedPdf(true);
       }
     } catch {
+      failJob(id);
+    } finally {
+      endJob(id);
+    }
+  }
+
+  async function startReview(): Promise<void> {
+    const id = beginJob('review');
+    try {
+      const result = await window.bookDistiller.review({ folderPath: bookPath, modelId, modelParams }, id);
+      const next = await window.bookDistiller.readReviews(bookPath);
       if (runId.current !== id) {
         return;
       }
-      setComposeProgress((current) => ({
-        phase: 'failed',
-        pagesDone: current?.pagesDone ?? 0,
-        pagesTotal: current?.pagesTotal ?? 0,
-        activeTitles: [],
-        failedTitles: current?.failedTitles ?? [],
-        sections: current?.sections ?? [],
-      }));
+      setReviews(next);
+      setComposeProgress(result);
+    } catch {
+      failJob(id);
     } finally {
-      if (runId.current === id) {
-        setComposeRunning(false);
+      endJob(id);
+    }
+  }
+
+  async function startCompare(file: File): Promise<void> {
+    const id = beginJob('compare');
+    setComparison(null);
+    setReportPath('');
+    try {
+      const imported = await window.bookDistiller.importDocument(
+        new Uint8Array(await file.arrayBuffer()),
+        file.name,
+        window.bookDistiller.pathForFile(file),
+      );
+      if (imported.status === 'refused') {
+        if (runId.current === id) {
+          setComposePdfMessage(imported.message);
+        }
+        failJob(id);
+        return;
       }
+      const result = await window.bookDistiller.compare(
+        { folderPath: bookPath, modelId, modelParams, otherBytes: imported.bytes, otherName: file.name },
+        id,
+      );
+      if (runId.current !== id) {
+        return;
+      }
+      setComparison(result.comparison ?? null);
+      setReportPath(result.reportPath ?? '');
+      setComposeProgress(result.progress);
+    } catch {
+      failJob(id);
+    } finally {
+      endJob(id);
+    }
+  }
+
+  async function runExport(format: ExportFormat): Promise<void> {
+    setExportOpen(false);
+    try {
+      const result = await window.bookDistiller.exportDocument(bookPath, format);
+      setExported(
+        result.status === 'written'
+          ? { message: 'Exported.', filePath: result.filePath }
+          : { message: result.message, filePath: '' },
+      );
+    } catch {
+      setExported({ message: 'The export could not be written.', filePath: '' });
     }
   }
 
@@ -1135,7 +1032,7 @@ export function App() {
   const writingSlice = writingSlices[0];
   // One writing slice is named. Several are counted, never named by the first one alone.
   const writingStatus =
-    writingSlices.length > 1 ? `Writing ${writingSlices.length} slices` : writingSlice ? writingLine(writingSlice) : '';
+    writingSlices.length > 1 ? `Writing ${writingSlices.length} sections` : writingSlice ? writingLine(writingSlice) : '';
   const needle = query.trim().toLowerCase();
   const searching = needle !== '';
   const listedSlices = searching
@@ -1178,55 +1075,124 @@ export function App() {
       ? bookTitle
       : screen === 'study' && decision?.accepted
         ? decision.title
-        : 'Book Distiller';
+        : productName;
+  const idle = !queueRunning && !composeRunning;
+  const modelReady = hasKey && modelId !== '';
+  const openReview = openSlice ? reviews[openSlice.id] : undefined;
+  const jobLabel = jobTitles[jobKind];
+  const openPage = (slice: DistillSlice, page: number): void => {
+    if (pdfMissing) {
+      setShowMissingPdf(true);
+      setDrawer(null);
+      return;
+    }
+    setShowMissingPdf(false);
+    setDrawer({ page, pageStart: slice.pageStart, pageEnd: slice.pageEnd });
+  };
+  const folderName = folderPath.split(/[\\/]/).filter((part) => part !== '').pop() ?? '';
+  const setupSteps = [
+    { name: 'API key', done: hasKey, detail: hasKey ? 'Stored on this computer' : 'Add your Anthropic API key' },
+    {
+      name: 'Model',
+      done: modelId !== '',
+      detail: chosenModel ? chosenModel.displayName : hasKey ? 'Choose a model' : 'Listed after you add a key',
+    },
+    {
+      name: 'Projects folder',
+      done: folderPath !== '',
+      detail: folderPath !== '' ? `Kept in “${folderName}”` : 'Choose where projects are kept',
+    },
+  ];
 
   return (
     <main className={screen === 'study' ? 'app viewer-mode' : 'app'}>
       <header className="topbar">
         {screen !== 'launchpad' ? (
-          <button type="button" onClick={leaveBook}>
+          <button type="button" className="back" onClick={leaveBook}>
+            <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
             Back
           </button>
         ) : null}
         <h1>{heading}</h1>
-        {screen === 'study' && queueRunning ? (
-          <button
-            type="button"
-            disabled={cancelling}
-            onClick={() => {
-              setCancelling(true);
-              void window.bookDistiller.cancelDistill();
-            }}
-          >
-            {cancelling ? 'Cancelling' : 'Cancel'}
-          </button>
+        {screen === 'study' ? (
+          <div className="actions">
+            {queueRunning ? (
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={() => {
+                  setCancelling(true);
+                  void window.bookDistiller.cancelDistill();
+                }}
+              >
+                {cancelling ? 'Cancelling' : 'Cancel'}
+              </button>
+            ) : null}
+            {idle && canContinue ? (
+              <button type="button" className="accent" onClick={() => void continueBook()}>
+                Continue
+              </button>
+            ) : null}
+            {idle && canRedo ? (
+              <button type="button" title="Write the open section again" onClick={() => void redoOpen()}>
+                Redo
+              </button>
+            ) : null}
+            {idle && modelReady && canCompose ? (
+              <>
+                <span className="divider" aria-hidden="true" />
+                <button type="button" title="Find what is out of date" onClick={() => void startReview()}>
+                  Review
+                </button>
+                <button type="button" title="Rewrite the sections as one PDF" onClick={() => void startCompose()}>
+                  Compose
+                </button>
+                {!pdfMissing ? (
+                  <button
+                    type="button"
+                    title="Compare with another version of this document"
+                    onClick={() => compareInput.current?.click()}
+                  >
+                    Compare
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+            {idle && canCompose ? (
+              <div className="menu" ref={exportMenu}>
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={exportOpen}
+                  onClick={() => setExportOpen((open) => !open)}
+                >
+                  Export
+                </button>
+                {exportOpen ? (
+                  <div className="menu-list" role="menu" aria-label="Export">
+                    <button type="button" role="menuitem" onClick={() => void runExport('markdown')}>
+                      Markdown
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => void runExport('html')}>
+                      Web page
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => void runExport('word')}>
+                      Word
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {!composeRunning && hasComposedPdf ? (
+              <button type="button" onClick={() => void revealComposedPdf()}>
+                Open PDF
+              </button>
+            ) : null}
+            {redoFailure !== '' ? <span className="failure">{redoFailure}</span> : null}
+          </div>
         ) : null}
-        {screen === 'study' && !queueRunning && !composeRunning && canContinue ? (
-          <button type="button" onClick={() => void continueBook()}>
-            Continue
-          </button>
-        ) : null}
-        {screen === 'study' && !queueRunning && !composeRunning && canRedo ? (
-          <button type="button" onClick={() => void redoOpen()}>
-            Redo
-          </button>
-        ) : null}
-        {screen === 'study' &&
-        !queueRunning &&
-        !composeRunning &&
-        hasKey &&
-        modelId !== '' &&
-        canCompose ? (
-          <button type="button" onClick={() => void startCompose()}>
-            Compose
-          </button>
-        ) : null}
-        {screen === 'study' && !composeRunning && hasComposedPdf ? (
-          <button type="button" onClick={() => void revealComposedPdf()}>
-            Open PDF
-          </button>
-        ) : null}
-        {screen === 'study' && redoFailure !== '' ? <span>{redoFailure}</span> : null}
         {tokenTotal !== null ? (
           <span className="token-total">{`${tokenTotal.toLocaleString('en-US')} tokens`}</span>
         ) : null}
@@ -1234,6 +1200,7 @@ export function App() {
           type="button"
           className="settings-button"
           aria-label="Settings"
+          aria-expanded={settingsOpen}
           ref={settingsButton}
           onClick={() => setSettingsOpen((open) => !open)}
         >
@@ -1265,51 +1232,91 @@ export function App() {
           </button>
         </div>
       </header>
+      {screen === 'study' ? (
+        <input
+          type="file"
+          className="visually-hidden"
+          aria-label="Other version"
+          tabIndex={-1}
+          accept=".pdf,.docx,.md,.markdown,.html,.htm,.txt"
+          ref={compareInput}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) {
+              void startCompare(file);
+            }
+          }}
+        />
+      ) : null}
       {screen === 'study' && !composeOpen && composePdfMessage !== '' ? (
         <p className="notice">{composePdfMessage}</p>
       ) : null}
+      {screen === 'study' && exported ? (
+        <div className="banner" role="status">
+          <p>{exported.message}</p>
+          {exported.filePath !== '' ? (
+            <>
+              <p className="path">{exported.filePath}</p>
+              <button type="button" onClick={() => void window.bookDistiller.revealFile(bookPath, exported.filePath)}>
+                Show in folder
+              </button>
+            </>
+          ) : null}
+          <button type="button" aria-label="Dismiss" onClick={() => setExported(null)}>
+            <span className="glyph close-x" />
+          </button>
+        </div>
+      ) : null}
       {settingsOpen ? (
         <div className="overlay settings-flyout">
-          <div className="sheet" role="dialog" aria-label="Settings" ref={settingsPanel}>
-            <button type="button" onClick={() => void chooseFolder()}>
-              Choose a folder
-            </button>
-            {folderPath !== '' ? <p>{folderPath}</p> : null}
-            {bookPath !== '' && bookPath !== folderPath ? <p>{bookPath}</p> : null}
-            {folderMessage !== '' ? <p className="notice">{folderMessage}</p> : null}
-            {hasKey && !replacing ? (
-              <button type="button" onClick={beginReplace}>
-                Replace key
-              </button>
-            ) : (
-              <>
-                <label>
-                  API key
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="sk-ant-…"
-                    value={draftKey}
-                    onChange={(event) => setDraftKey(event.target.value)}
-                  />
-                </label>
-                <p className="hint">
-                  An Anthropic API key from console.anthropic.com. It is encrypted on this computer and sent only to
-                  Anthropic.
-                </p>
-                <button type="button" onClick={() => void saveKey()}>
-                  Save
+          <div className="sheet settings" role="dialog" aria-label="Settings" ref={settingsPanel}>
+            <section>
+              <h2>Anthropic account</h2>
+              {hasKey && !replacing ? (
+                <div className="row">
+                  <p className="saved">A key is saved on this computer.</p>
+                  <button type="button" onClick={beginReplace}>
+                    Replace key
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <label>
+                    API key
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="sk-ant-…"
+                      value={draftKey}
+                      onChange={(event) => setDraftKey(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && draftKey !== '') {
+                          void saveKey();
+                        }
+                      }}
+                    />
+                  </label>
+                  <p className="hint">
+                    Create a key at console.anthropic.com. It is encrypted on this computer and sent only to
+                    Anthropic.
+                  </p>
+                  <button type="button" className="primary" disabled={draftKey === ''} onClick={() => void saveKey()}>
+                    Save
+                  </button>
+                </>
+              )}
+              {hasKey ? (
+                <button type="button" className="quiet" onClick={() => void forgetKey()}>
+                  Forget key
                 </button>
-              </>
-            )}
-            {hasKey ? (
-              <button type="button" onClick={() => void forgetKey()}>
-                Forget key
-              </button>
-            ) : null}
+              ) : null}
+              {keyMessage !== '' ? <p className="notice">{keyMessage}</p> : null}
+            </section>
             {models.length > 0 ? (
-              <>
+              <section>
+                <h2>Model</h2>
                 <label>
                   Model
                   <select
@@ -1369,14 +1376,36 @@ export function App() {
                     </label>
                   );
                 })}
-              </>
+              </section>
             ) : null}
-            {keyMessage !== '' ? <p className="notice">{keyMessage}</p> : null}
+            <section>
+              <h2>Projects</h2>
+              {folderPath !== '' ? <p className="path">{folderPath}</p> : <p className="hint">Each document gets its own folder here.</p>}
+              {bookPath !== '' && bookPath !== folderPath ? <p className="path">{bookPath}</p> : null}
+              <button type="button" onClick={() => void chooseFolder()}>
+                Choose a folder
+              </button>
+              {folderMessage !== '' ? <p className="notice">{folderMessage}</p> : null}
+            </section>
+            <section>
+              <h2>Appearance</h2>
+              <label>
+                Theme
+                <select value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+                  <option value="dark">Dark</option>
+                  <option value="light">Light</option>
+                  <option value="system">Match Windows</option>
+                </select>
+              </label>
+            </section>
           </div>
         </div>
       ) : null}
       {screen === 'launchpad' || screen === 'checklist' ? (
         <div className="home">
+          <p className="tagline">
+            Turn long technical documents into checked notes, find what is out of date, and publish the update.
+          </p>
           <div
             className={dragOver ? 'drop over' : 'drop'}
             onDragOver={(event) => {
@@ -1391,111 +1420,153 @@ export function App() {
             }}
             onDrop={onDrop}
           >
-            <p>Drop a PDF</p>
+            <svg className="drop-icon" width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M12 17v-6M9.5 13.5L12 11l2.5 2.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <p>Drop a document</p>
             <label>
-              Choose a PDF
+              Choose a file
               <input type="file" accept=".pdf,.docx,.md,.markdown,.html,.htm,.txt" onChange={onChoose} />
             </label>
+            <p className="formats">PDF, Word, Markdown, HTML or text</p>
           </div>
-          <button type="button" onClick={() => void openSavedBook()}>
-            Open book
-          </button>
-          {openMessage !== '' ? <p className="notice">{openMessage}</p> : null}
           {decision?.accepted ? (
-            <>
-              <p>{decision.title}</p>
+            <div className="chosen">
+              <p className="chosen-title">{decision.title}</p>
               <p className="meta">{decision.pageCount === 1 ? '1 page' : `${decision.pageCount} pages`}</p>
-            </>
+            </div>
           ) : null}
           {decision && !decision.accepted ? <p className="notice">{decision.message}</p> : null}
-          {screen === 'launchpad' && missingStep !== '' ? <p className="meta">{missingStep}</p> : null}
-          <button type="button" className="primary" disabled={!startEnabled} onClick={() => void start()}>
-            Start
-          </button>
+          {openMessage !== '' ? <p className="notice">{openMessage}</p> : null}
+          <ul className="setup" aria-label="Setup">
+            {setupSteps.map((step) => (
+              <li key={step.name} className={step.done ? 'done' : undefined}>
+                <button type="button" onClick={() => setSettingsOpen(true)}>
+                  <span className="mark" aria-hidden="true" />
+                  <span className="step-name">{step.name}</span>
+                  <span className="step-detail">{step.detail}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="home-actions">
+            <button type="button" className="primary" disabled={!startEnabled} onClick={() => void start()}>
+              Start
+            </button>
+            <button type="button" onClick={() => void openSavedBook()}>
+              Open project
+            </button>
+            {screen === 'launchpad' && missingStep !== '' ? <p className="meta">{missingStep}</p> : null}
+          </div>
+          <p className="rights">
+            Only process documents you own or are licensed to use. Their pages are sent to Anthropic under your own
+            API key and are stored nowhere else.
+          </p>
         </div>
       ) : null}
       {screen === 'checklist' ? (
-        <div className="overlay">
-          <div className="sheet" role="dialog" aria-label="Slices">
-            <ul className="checklist">
-              {slices.map((slice) => (
-                <li key={slice.id}>
-                  <label>
-                    <input type="checkbox" checked={slice.checked} onChange={() => toggleSlice(slice.id)} />
-                    {slice.title} <span>{pageRange(slice.pageStart, slice.pageEnd)}</span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-            <p>{sendLine}</p>
+        <Dialog label="Sections" className="sections" onClose={leaveBook}>
+          <div className="sheet-head">
+            <h2>Sections</h2>
+            <p className="hint">Untick what you do not need. Front matter starts unticked.</p>
+          </div>
+          <ul className="checklist">
+            {slices.map((slice) => (
+              <li key={slice.id}>
+                <label>
+                  <input type="checkbox" checked={slice.checked} onChange={() => toggleSlice(slice.id)} />
+                  {slice.title} <span>{pageRange(slice.pageStart, slice.pageEnd)}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <p>{sendLine}</p>
+          <div className="sheet-footer">
+            <button type="button" onClick={leaveBook}>
+              Back
+            </button>
             <button type="button" className="primary" disabled={!confirmEnabled} onClick={() => void confirm()}>
               Confirm
             </button>
           </div>
-        </div>
+        </Dialog>
       ) : null}
       {composeOpen && composeProgress ? (
-        <div className="overlay">
-          <div className="sheet compose" role="dialog" aria-label="Compose">
-            <div className="compose-head">
-              <h2>Compose</h2>
-              {bookTitle !== '' ? <p className="compose-book">{bookTitle}</p> : null}
-            </div>
-            <div role="status">
-              <p className="compose-status">{composeStatusLine(composeProgress)}</p>
-            </div>
-            <p className="compose-meta">{composeMeta}</p>
-            {composeProgress.pagesTotal > 0 ? (
-              <progress
-                value={composeProgress.pagesDone}
-                max={composeProgress.pagesTotal}
-                aria-label={composePages}
-              />
-            ) : null}
-            {composeProgress.sections.length > 0 ? (
-              <ul className="compose-sections" ref={composeSectionList} aria-label="Sections">
-                {composeProgress.sections.map((section) => (
-                  <li
-                    key={section.id}
-                    className={`compose-section ${section.state}`}
-                    data-section-id={section.id}
-                  >
-                    <span className="compose-section-title">{section.title}</span>
-                    <span className="compose-section-pages">{`${section.pageStart}\u2013${section.pageEnd}`}</span>
-                    <span className="compose-section-state">{composeSectionWord(section.state)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <div className={composeBusy ? 'compose-footer busy' : 'compose-footer'}>
-              {composeBusy ? (
-                <button
-                  type="button"
-                  disabled={composeCancelling}
-                  onClick={() => {
-                    setComposeCancelling(true);
-                    void window.bookDistiller.cancelDistill();
-                  }}
-                >
-                  {composeCancelling ? 'Cancelling' : 'Cancel'}
-                </button>
-              ) : null}
-              {composeFinished ? (
-                <>
-                  <button type="button" onClick={closeCompose}>
-                    Close
-                  </button>
-                  {composeReady ? (
-                    <button type="button" className="primary" onClick={() => void revealComposedPdf()}>
-                      Open PDF
-                    </button>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
-            {composePdfMessage !== '' ? <p className="notice">{composePdfMessage}</p> : null}
+        <Dialog
+          label={jobLabel}
+          className={jobKind === 'compare' && comparison ? 'compose wide' : 'compose'}
+          onClose={composeFinished ? closeCompose : undefined}
+        >
+          <div className="compose-head">
+            <h2>{jobLabel}</h2>
+            {bookTitle !== '' ? <p className="compose-book">{bookTitle}</p> : null}
           </div>
-        </div>
+          <div role="status">
+            <p className="compose-status">{jobStatusLine(jobKind, composeProgress, reviews, comparison)}</p>
+          </div>
+          <p className="compose-meta">{composeMeta}</p>
+          {composeProgress.pagesTotal > 0 && !(jobKind === 'compare' && comparison) ? (
+            <progress value={composeProgress.pagesDone} max={composeProgress.pagesTotal} aria-label={composePages} />
+          ) : null}
+          {jobKind === 'compare' && comparison ? (
+            <ComparisonView comparison={comparison} />
+          ) : composeProgress.sections.length > 0 ? (
+            <ul className="compose-sections" ref={composeSectionList} aria-label="Sections">
+              {composeProgress.sections.map((section) => (
+                <li key={section.id} className={`compose-section ${section.state}`} data-section-id={section.id}>
+                  <span className="compose-section-title">{section.title}</span>
+                  <span className="compose-section-pages">{pageRange(section.pageStart, section.pageEnd)}</span>
+                  <span className="compose-section-state">
+                    {section.state === 'reviewing' ? jobVerbs[jobKind] : composeSectionWord(section.state)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className={composeBusy ? 'compose-footer busy' : 'compose-footer'}>
+            {composeBusy ? (
+              <button
+                type="button"
+                disabled={composeCancelling}
+                onClick={() => {
+                  setComposeCancelling(true);
+                  void window.bookDistiller.cancelDistill();
+                }}
+              >
+                {composeCancelling ? 'Cancelling' : 'Cancel'}
+              </button>
+            ) : null}
+            {composeFinished ? (
+              <>
+                <button type="button" onClick={closeCompose}>
+                  Close
+                </button>
+                {jobKind === 'compose' && composeReady ? (
+                  <button type="button" className="primary" onClick={() => void revealComposedPdf()}>
+                    Open PDF
+                  </button>
+                ) : null}
+                {jobKind === 'compare' && reportPath !== '' ? (
+                  <button
+                    type="button"
+                    className="primary"
+                    onClick={() => void window.bookDistiller.revealFile(bookPath, reportPath)}
+                  >
+                    Show report
+                  </button>
+                ) : null}
+              </>
+            ) : null}
+          </div>
+          {composePdfMessage !== '' ? <p className="notice">{composePdfMessage}</p> : null}
+        </Dialog>
       ) : null}
       {screen === 'study' ? (
         <div className="viewer" role="region" aria-label="Viewer">
@@ -1519,73 +1590,82 @@ export function App() {
           ) : null}
           <div className={drawer && pdfBytes ? 'workspace with-page' : 'workspace'}>
             <div className="slice-list">
-            <input
-              type="text"
-              className="search"
-              aria-label="Search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Enter') {
-                  return;
-                }
-                const target = listedSlices.find((slice) => slice.status === 'done' && slice.board);
-                if (target) {
-                  openDone(target);
-                }
-              }}
-            />
-            {searching && listedSlices.length === 0 ? <p className="no-matches">No matches.</p> : null}
-            <ul>
-              {listedSlices.map((slice) => (
-                  <li
-                    key={slice.id}
-                    id={`slice-${slice.id}`}
-                    className={
-                      [slice.id === openId ? 'is-open' : '', slice.status === 'writing' ? 'is-writing' : '']
-                        .filter((name) => name !== '')
-                        .join(' ') || undefined
-                    }
-                  >
-                    {!queueRunning && slice.status !== 'done' ? (
-                      <input type="checkbox" checked={slice.checked} onChange={() => toggleStudy(slice.id)} />
-                    ) : null}
-                    <button type="button" title={slice.title} onClick={() => openDone(slice)}>
-                      {slice.title}
-                    </button>
-                    <div className="meta">
-                      <span className="range">{pageRange(slice.pageStart, slice.pageEnd)}</span>
-                      {slice.status === 'queued' ? <span className="status">queued</span> : null}
-                      {slice.status === 'writing' ? <span className="status">writing</span> : null}
-                      {slice.status === 'done' ? <span className="status done">done</span> : null}
-                      {slice.status === 'failed' ? (
-                        <span className="status failed">
-                          failed {slice.failureReason}
-                          {slice.failureDetail ? `: ${slice.failureDetail}` : ''}
-                        </span>
+              <input
+                type="search"
+                className="search"
+                aria-label="Search"
+                placeholder="Search sections"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter') {
+                    return;
+                  }
+                  const target = listedSlices.find((slice) => slice.status === 'done' && slice.board);
+                  if (target) {
+                    openDone(target);
+                  }
+                }}
+              />
+              {searching && listedSlices.length === 0 ? <p className="no-matches">No matches.</p> : null}
+              <ul>
+                {listedSlices.map((slice) => {
+                  const found = reviews[slice.id]?.findings.length ?? 0;
+                  return (
+                    <li
+                      key={slice.id}
+                      id={`slice-${slice.id}`}
+                      className={
+                        [slice.id === openId ? 'is-open' : '', slice.status === 'writing' ? 'is-writing' : '']
+                          .filter((name) => name !== '')
+                          .join(' ') || undefined
+                      }
+                    >
+                      {!queueRunning && slice.status !== 'done' ? (
+                        <input
+                          type="checkbox"
+                          aria-label={`Include ${slice.title}`}
+                          checked={slice.checked}
+                          onChange={() => toggleStudy(slice.id)}
+                        />
                       ) : null}
-                    </div>
-                  </li>
-                ))}
-            </ul>
+                      <button type="button" title={slice.title} onClick={() => openDone(slice)}>
+                        {slice.title}
+                      </button>
+                      <div className="meta">
+                        <span className="range">{pageRange(slice.pageStart, slice.pageEnd)}</span>
+                        {found > 0 ? (
+                          <span className="status findings" title="Update review findings">
+                            {found === 1 ? '1 to update' : `${found} to update`}
+                          </span>
+                        ) : null}
+                        {slice.status === 'queued' ? <span className="status">queued</span> : null}
+                        {slice.status === 'writing' ? <span className="status">writing</span> : null}
+                        {slice.status === 'done' ? <span className="status done">done</span> : null}
+                        {slice.status === 'failed' ? (
+                          <span className="status failed">
+                            failed {slice.failureReason}
+                            {slice.failureDetail ? `: ${slice.failureDetail}` : ''}
+                          </span>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
             <div className="reading">
               {openSlice?.status === 'done' && openSlice.board ? (
-                <BoardView
-                  board={openSlice.board}
-                  bookPath={bookPath}
-                  revision={openSlice.boardRevision}
-                  listings={openSlice.listings}
-                  onPage={(page) => {
-                    if (pdfMissing) {
-                      setShowMissingPdf(true);
-                      setDrawer(null);
-                      return;
-                    }
-                    setShowMissingPdf(false);
-                    setDrawer({ page, pageStart: openSlice.pageStart, pageEnd: openSlice.pageEnd });
-                  }}
-                />
+                <>
+                  {openReview ? <ReviewPanel review={openReview} onPage={(page) => openPage(openSlice, page)} /> : null}
+                  <BoardView
+                    board={openSlice.board}
+                    bookPath={bookPath}
+                    revision={openSlice.boardRevision}
+                    listings={openSlice.listings}
+                    onPage={(page) => openPage(openSlice, page)}
+                  />
+                </>
               ) : writingSlice ? (
                 <div className="waiting">
                   <p>{writingStatus}</p>
@@ -1604,6 +1684,7 @@ export function App() {
                 pageStart={drawer.pageStart}
                 pageEnd={drawer.pageEnd}
                 onPage={(page) => setDrawer({ ...drawer, page })}
+                onClose={() => setDrawer(null)}
               />
             ) : null}
           </div>

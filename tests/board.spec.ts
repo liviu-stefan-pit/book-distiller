@@ -278,9 +278,10 @@ test('a page citation opens that page and previous and next stay inside the slic
       return Math.abs(canvas.getBoundingClientRect().width - element.clientWidth) < 2;
     });
     expect(fitted).toBe(true);
-    await drawer.getByRole('button', { name: 'Previous' }).click();
-    await drawer.getByRole('button', { name: 'Next' }).click();
-    await expect(window.getByRole('complementary', { name: 'Page 2' })).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'Previous' })).toBeDisabled();
+    await expect(drawer.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await drawer.getByRole('button', { name: 'Close page' }).click();
+    await expect(window.getByRole('complementary', { name: 'Page 2' })).toHaveCount(0);
   } finally {
     await app.close();
     await rm(dir, { recursive: true, force: true });
@@ -402,14 +403,14 @@ test('the numbered-rule instructions name the page images and leave out filler',
       'The image is the authority for what the page means. The text layer is the authority for code spelling when it agrees with the image.',
     );
     expect(text).toContain(
-      "Include the book's code when that code teaches, with its page, language, and short line notes. Those notes are the agent's words. Copy that code from the text layer when the text matches the page, and from the image otherwise.",
+      "Include the document's code when that code teaches, with its page, language, and short line notes. Those notes are the agent's words. Copy that code from the text layer when the text matches the page, and from the image otherwise.",
     );
     expect(text).not.toContain('It copies every required listing verbatim');
     expect(text).toContain(
       'It leaves out conversational filler, anecdotes that teach no rule, historical trivia, and repeated intros.',
     );
     expect(text).toContain(
-      'A figure is a diagram, table, or picture on the page that teaches, not a code listing and not ordinary prose. figures is an array. Each figure has caption, page, and crop. caption is the book\'s caption when the page has one, otherwise a short name of the picture. page is the PDF page index. crop is the picture\'s box on that page image, from the top left, as fractions x, y, width, and height, each from 0 to 1. Omit figures when the slice has no such picture.',
+      'A figure is a diagram, table, or picture on the page that teaches, not a code listing and not ordinary prose. figures is an array. Each figure has caption, page, and crop. caption is the document\'s caption when the page has one, otherwise a short name of the picture. page is the PDF page index. crop is the picture\'s box on that page image, from the top left, as fractions x, y, width, and height, each from 0 to 1. Omit figures when the slice has no such picture.',
     );
   } finally {
     await app.close();
@@ -943,7 +944,7 @@ test('search lists an unchecked slice that the run hides', async () => {
     await window.getByRole('button', { name: 'Confirm' }).click();
     await expect(window.getByText(example)).toBeVisible();
     await expect(window.getByRole('button', { name: 'A listing' })).toHaveCount(0);
-    await window.getByRole('textbox', { name: 'Search' }).fill('a listing');
+    await window.getByRole('searchbox', { name: 'Search' }).fill('a listing');
     await expect(window.getByRole('button', { name: 'A listing' })).toBeVisible();
     await expect(window.getByRole('button', { name: 'A numbered rule' })).toHaveCount(0);
   } finally {

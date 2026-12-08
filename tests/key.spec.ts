@@ -41,7 +41,7 @@ async function dropPdf(window: Page, pdfPath: string, fileName: string): Promise
       const file = new File([data], name, { type: 'application/pdf' });
       const transfer = new DataTransfer();
       transfer.items.add(file);
-      const target = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a PDF');
+      const target = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a document');
       if (!target) {
         throw new Error('missing drop target');
       }
@@ -59,8 +59,8 @@ test('a saved key lists the catalog models and hides the key', async () => {
   await mkdir(userData);
   const { app, window } = await launchApp(userData, catalogFile);
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await expect(window.getByRole('button', { name: 'Start' })).toBeVisible();
     await expect(window.getByLabel('API key')).toHaveCount(0);
     await expect(window.getByRole('combobox', { name: 'Model' })).toHaveCount(0);
@@ -192,7 +192,7 @@ test('start stays off until the pdf, key, model, and folder are set', async () =
   await writeFile(path.join(broken, 'book-manifest.json'), '{');
   const { app, window } = await launchApp(userData, catalogFile);
   const start = window.getByRole('button', { name: 'Start' });
-  const unreadable = 'This book folder could not be read.';
+  const unreadable = 'This project folder could not be read.';
   try {
     await expect(start).toBeDisabled();
     await window.locator('input[type=file]').setInputFiles(path.join(process.cwd(), 'fixtures/booklet.pdf'));
@@ -251,7 +251,7 @@ test('the launchpad names the first missing step until start is on', async () =>
   const { app, window } = await launchApp(userData, catalogFile);
   const start = window.getByRole('button', { name: 'Start' });
   const sentences = [
-    'Choose a PDF.',
+    'Choose a document.',
     'Save an API key in Settings.',
     'Choose a model in Settings.',
     'Choose an output folder in Settings.',
@@ -263,7 +263,7 @@ test('the launchpad names the first missing step until start is on', async () =>
   };
   try {
     await expect(start).toBeDisabled();
-    await expectOnly('Choose a PDF.');
+    await expectOnly('Choose a document.');
 
     await window.locator('input[type=file]').setInputFiles(path.join(process.cwd(), 'fixtures/booklet.pdf'));
     await expect(window.getByText('Distiller Booklet')).toBeVisible();
@@ -327,7 +327,7 @@ test('a relaunch remembers the folder and model without reading the catalog', as
     await rm(catalogFile);
     const second = await launchApp(userData, catalogFile);
     try {
-      await expect(second.window.getByText('Drop a PDF')).toBeVisible();
+      await expect(second.window.getByText('Drop a document')).toBeVisible();
       await dropPdf(second.window, booklet, 'booklet.pdf');
       await expect(second.window.getByText('Distiller Booklet')).toBeVisible();
       await openSettings(second.window);

@@ -53,7 +53,7 @@ test('a valid preface board is skipped while a later slice is still writing', as
     await expect(window.getByRole('status')).toContainText('Writing A listing');
     await expect.poll(async () => window.getByRole('status').innerText()).toContain('again');
     await expect(window.getByRole('region', { name: 'Viewer' })).toBeVisible();
-    await expect(window.getByText('Drop a PDF')).toHaveCount(0);
+    await expect(window.getByText('Drop a document')).toHaveCount(0);
     await window.getByRole('button', { name: 'Preface' }).click();
     await expect(window.getByText('Those pages had no technical content.', { exact: true })).toBeVisible();
     await expect(listing).toContainText('writing');
@@ -102,7 +102,7 @@ test('cancel stops the in-flight slice and leaves the finished board', async () 
     await readFile(path.join(folder, 'boards', 'a-numbered-rule.board.json'), 'utf8');
     await expect(access(path.join(folder, 'boards', 'a-listing.board.json'))).rejects.toThrow();
     await expect(window.getByRole('region', { name: 'Viewer' })).toBeVisible();
-    await expect(window.getByText('Drop a PDF')).toHaveCount(0);
+    await expect(window.getByText('Drop a document')).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
   } finally {
     await app.close();
@@ -187,8 +187,8 @@ test('cancel during the first slice leaves the rest queued on the viewer', async
     await expect(window.getByRole('listitem').filter({ hasText: 'A numbered rule' })).toContainText('queued');
     await expect(window.getByRole('listitem').filter({ hasText: 'A listing' })).toContainText('queued');
     await expect(window.getByRole('region', { name: 'Viewer' })).toBeVisible();
-    await expect(window.getByText('Drop a PDF')).toHaveCount(0);
-    await expect(window.getByText('Choose a PDF', { exact: true })).toHaveCount(0);
+    await expect(window.getByText('Drop a document')).toHaveCount(0);
+    await expect(window.getByText('Choose a file', { exact: true })).toHaveCount(0);
     let log = '';
     try {
       log = await readFile(agentLog, 'utf8');

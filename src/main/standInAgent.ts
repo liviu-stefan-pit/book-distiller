@@ -9,6 +9,9 @@ type Script = {
   // A reply keyed by the sectionId in the prompt, for agents that send in no fixed order.
   // A string array is consumed in order, one entry per send for that section.
   sectionReplies?: Record<string, string | string[]>;
+  // A reply chosen by a phrase the prompt contains, checked before sectionReplies. A string array is
+  // consumed in order, one entry per send whose prompt contains that phrase.
+  promptReplies?: Array<{ contains: string; reply: string | string[] }>;
   // Cumulative usage per turn, counted across every agent.
   usage?: number[];
   // Cumulative usage per turn for each agent. The agent created first reads entry 0.
@@ -47,6 +50,19 @@ function replyFor(
   index: number,
   sectionCursors: Map<string, number>,
 ): string {
+  for (const item of script.promptReplies ?? []) {
+    if (!text.includes(item.contains)) {
+      continue;
+    }
+    if (typeof item.reply === 'string') {
+      return item.reply;
+    }
+    const key = `prompt:${item.contains}`;
+    const cursor = sectionCursors.get(key) ?? 0;
+    sectionCursors.set(key, cursor + 1);
+    const next = item.reply[cursor];
+    return typeof next === 'string' ? next : '';
+  }
   for (const [sectionId, reply] of Object.entries(script.sectionReplies ?? {})) {
     if (!text.includes(`"sectionId": "${sectionId}"`)) {
       continue;

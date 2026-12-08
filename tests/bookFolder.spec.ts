@@ -266,8 +266,8 @@ test('Open book shows a partial folder and Continue finishes the failed slice', 
     BOOK_DISTILLER_WORK_ROOT: path.join(dir, 'work'),
   });
   try {
-    await expect(window.getByRole('button', { name: 'Open book' })).toBeVisible();
-    await chooseDirectory(app, window, book, 'Open book');
+    await expect(window.getByRole('button', { name: 'Open project' })).toBeVisible();
+    await chooseDirectory(app, window, book, 'Open project');
     await expect(window.getByRole('region', { name: 'Viewer' })).toBeVisible();
     await expect(window.getByRole('heading', { name: 'Flush the log before memory' })).toBeVisible();
     await expect(window.getByRole('listitem').filter({ hasText: 'Preface' })).toContainText('failed');
@@ -506,7 +506,7 @@ test('a moved book folder opens its cited page without the dropped PDF', async (
     await rm(dropped);
     const { app, window } = await launch(dir);
     try {
-      await chooseDirectory(app, window, moved, 'Open book');
+      await chooseDirectory(app, window, moved, 'Open project');
       await expect(window.getByRole('heading', { name: 'Flush the log before memory' })).toBeVisible();
       await window.getByRole('button', { name: 'Page 2' }).first().click();
       const drawer = window.getByRole('complementary', { name: 'Page 2' });
@@ -533,7 +533,7 @@ test('a book folder with no source.pdf and a missing pdfPath still says the PDF 
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   const { app, window } = await launch(dir);
   try {
-    await chooseDirectory(app, window, book, 'Open book');
+    await chooseDirectory(app, window, book, 'Open project');
     await expect(window.getByRole('heading', { name: 'Flush the log before memory' })).toBeVisible();
     await expect(window.getByText('The PDF is missing.')).toHaveCount(0);
     await window.getByRole('button', { name: 'Page 2' }).first().click();
@@ -570,7 +570,7 @@ test('choosing a book folder keeps the output folder', async () => {
   }
   const second = await launch(dir);
   try {
-    await expect(second.window.getByText('Drop a PDF')).toBeVisible();
+    await expect(second.window.getByText('Drop a document')).toBeVisible();
     await openSettings(second.window);
     await expect(second.window.getByText(output, { exact: true })).toBeVisible();
     await expect(second.window.getByText(book, { exact: true })).toHaveCount(0);

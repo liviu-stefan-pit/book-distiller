@@ -267,8 +267,8 @@ test('two slices write at once, Cancel stops both runs, and a third slice stays 
     const listing = window.getByRole('listitem').filter({ hasText: 'A listing' });
     await preface.getByRole('checkbox').click();
     await window.getByRole('button', { name: 'Confirm' }).click();
-    await expect(window.getByRole('status')).toContainText('Writing 2 slices');
-    await expect(window.locator('.reading')).toContainText('Writing 2 slices');
+    await expect(window.getByRole('status')).toContainText('Writing 2 sections');
+    await expect(window.locator('.reading')).toContainText('Writing 2 sections');
     await expect(window.getByRole('status')).not.toContainText('Writing Preface');
     await expect(preface).toContainText('writing');
     await expect(rule).toContainText('writing');

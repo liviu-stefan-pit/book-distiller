@@ -1,41 +1,55 @@
-# Book Distiller
+# Doc Distiller
 
-A Windows app that turns one technical PDF into section boards you can check against the original page, then composes those boards into a PDF you can open from the study screen. The product notes are in [`docs/prd.md`](docs/prd.md).
+A Windows app for people who maintain technical documents. It reads a long manual, runbook, specification or guide, turns each section into notes you can check against the original page, tells you what has gone out of date, shows what changed between two versions, and publishes the result as PDF, Word, Markdown or HTML.
+
+Use it on documents you own or are licensed to use. The pages of a document are sent to Anthropic under your own API key and are kept nowhere else. The product notes are in [`docs/prd.md`](docs/prd.md).
 
 ## What you can do
 
-**Open a book.** Drop a PDF or choose one. A file with a real text layer is accepted and shows its title and page count. A scan, or a PDF whose text is mostly too thin to read, is refused. The window title is the PDF title, or the file name when the PDF has none.
+**Open a document.** Drop a file or choose one: PDF, Word (`.docx`), Markdown, HTML or plain text. Anything that is not a PDF is converted to one on your computer first, so every later step can cite a page. A scan with no text layer, a password-protected PDF and a file that cannot be read are refused with a short reason before anything is sent.
 
-**Set up once.** In Settings, paste a Cursor key. The key is saved only after Cursor returns the model catalog, and it is stored in Windows Credential Manager. Replace key and Forget key change or remove it. Pick one model for the whole run. The last model, including its effort and fast setting, and the last output folder are remembered. Choose an output folder; a missing folder is created. Opening a folder that is already a book shows that book and does not spend a model call. Start stays off until the key is saved, a model is chosen, the PDF is accepted, and the folder is set.
+**Set up once.** In Settings, paste an Anthropic API key. The key is saved only after Anthropic accepts it and returns the models it can use. It is encrypted with Windows data protection for your Windows account and is never shown to the window again. Pick a model and, where the model supports it, an effort level. Choose the folder where projects are kept. Light, dark or system theme is under Appearance.
 
-**Choose the slices.** Start opens a checklist before any model call. Each slice is at most six pages. A book with Chapter-numbered bookmarks is cut on each chapter's own sections. A longer section splits into six-page chunks that keep that section's title. Without those bookmarks, a short heading is one slice and a longer one splits on its children, then into six-page chunks. A PDF with no outline becomes four-page windows. Cover, copyright, contents, preface, and the other front matter start unchecked. Pages outside the outline show up as "Pages a–b" and start unchecked. You can toggle slices. Confirm stays off when every slice is unchecked. The app sets the page boundaries.
+**Choose the sections.** Start lists the sections before any model call. Each section is at most six pages and follows the document's own outline; a document with no outline is cut into four-page windows. Front matter, legal notices and revision histories start unticked. The line under the list says how many sections and pages will be sent.
 
-**Distill.** Confirm writes up to six slices at once. Each slice sends that slice's page images and its extracted text, not the whole PDF. A board keeps every technical rule, number, warning, and mechanism, the book's own example, and the book's code when that code teaches. Points are must-remember, mechanics, or useful later. A slice with nothing technical becomes an empty board. A rejected reply is tried once more, then the slice fails with a short reason. Cancel stops the queue. The first accepted board opens while the rest are still writing, and a done slice stays readable. The top bar shows the tokens for the session. Each accepted board is saved immediately, with a markdown note, in a folder named after the book. Opening that folder later shows the boards and spends nothing until you press Continue. Continue runs the checked slices that are still missing or failed. Redo rewrites the open slice and keeps the current board until the new one validates. A page citation opens that PDF page. If the PDF file is gone, the boards still open and the drawer says the PDF is missing.
+**Distill.** Up to six sections are written at once. Each call sends that section's page images and text, not the whole document. A section's notes keep every technical rule, number, warning and mechanism, the document's own examples, and its code and figures. Every point carries a page number that opens the original page beside it. A reply that cites a page outside the section, or has the wrong shape, is asked for once more and then fails with a reason. Each accepted section is saved at once, so closing the app loses nothing. Continue runs what is still missing or failed, and Redo rewrites the open section.
 
-**Compose.** On the study screen, Compose sends each finished technical board through a reviewer and writes `composed.pdf` in the book folder. Distill still adds nothing the source did not write. The reviewer may add a labeled gap, a current technique, or an extra example, and it may leave an addition out. The sheet shows the pages, the sections, and the tokens of that run. Each section is Waiting, Reviewing, Done, or Failed on its own, even when two chunks share a title. Cancel keeps the chapters already written and does not publish the PDF. Open PDF appears when the book has been published. A later Compose skips a section whose board has not changed.
+**Review.** Review reads each finished section and lists what is likely out of date: outdated statements, deprecated practices, risks, and claims to verify. Each finding quotes what the document says, gives the page, says why it changed and suggests the update. Findings appear above the section and are written to `update-review.md`. A section whose notes have not changed is not reviewed again. Findings are the model's judgement from its own knowledge; they are leads for the document's owner to confirm, not verified facts.
 
-The book folder looks like this:
+**Compare.** Compare takes another version of the same document and pairs its sections with the open one. Sections whose text is identical cost nothing. For the others, the model lists what was changed, added or removed, with before, after and impact. The report is saved under `comparisons/`.
+
+**Compose and export.** Compose rewrites the finished sections into chapters and publishes `composed.pdf`. Export writes the same content as Markdown, Word or HTML, with the review findings attached to their sections.
+
+A project folder looks like this:
 
 ```text
-<book name>/book-manifest.json
-<book name>/source.pdf
-<book name>/boards/<section id>.board.json
-<book name>/notes/<section id>.md
-<book name>/figures/<section id>-<n>.jpg
-<book name>/composed/<section id>.chapter.json
-<book name>/composed.pdf
+<document name>/book-manifest.json
+<document name>/source.pdf
+<document name>/boards/<section id>.board.json
+<document name>/notes/<section id>.md
+<document name>/figures/<section id>-<n>.jpg
+<document name>/reviews/<section id>.review.json
+<document name>/update-review.md
+<document name>/comparisons/<other version>.md
+<document name>/composed/<section id>.chapter.json
+<document name>/composed.pdf
+<document name>/<document name>.md | .docx | .html
 ```
 
-A board may include a cropped figure with its caption and page.
+## Requirements
 
-## Run
+64-bit Windows 10 or 11, an internet connection, and an Anthropic API key. Model usage is billed by Anthropic to the key's account; the top bar shows the tokens used in the session.
 
-On Windows, from this repo: `npm install`, then `npm start`. `npm test` rebuilds the app and runs the checks.
+## Run from source
 
-## Pack
+On Windows: `npm install`, then `npm start`. `npm test` rebuilds the app and runs the checks. `npm run typecheck` checks the types.
 
-`npm run pack` writes a portable exe under `release/` named like `Book Distiller` plus the version (the file to send). Recipients need 64-bit Windows, internet, and their own Cursor key. They do not need Node. The exe is unsigned, so Windows SmartScreen may say it protected the PC; More info then Run anyway is how to open it. No installer. Pushing a vX.Y.Z tag publishes that portable exe on the repo's Releases page.
+## Build the installer
+
+`npm run pack:release` writes two files under `release/`: `Doc Distiller Setup <version>.exe`, an installer with an uninstaller and Start menu shortcut, and `Doc Distiller <version> Portable.exe`, which runs without installing. Pushing a `vX.Y.Z` tag runs the checks on Windows and publishes both files on the repository's Releases page.
+
+The files are not code-signed. Until they are signed with a code-signing certificate, Windows SmartScreen warns on first run; More info, then Run anyway, opens the app.
 
 ## License
 
-MIT. Anyone can use, change, and share this. It is provided as-is, with no warranty, and the author is not liable for what anyone does with it. See [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE).

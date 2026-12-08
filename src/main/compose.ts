@@ -66,7 +66,7 @@ export type ComposeInput = {
 
 type BoardCode = ChapterCode;
 
-type Target = {
+export type Target = {
   id: string;
   title: string;
   pageStart: number;
@@ -83,7 +83,7 @@ type Rejection = { failure: Failure; detail?: string };
 
 type Outcome = { chapter: Chapter } | Rejection;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -117,7 +117,7 @@ function matchingBrace(text: string, start: number): number {
   return -1;
 }
 
-function firstJsonObject(text: string): unknown {
+export function firstJsonObject(text: string): unknown {
   for (let start = 0; start < text.length; start += 1) {
     if (text[start] !== '{') {
       continue;
@@ -391,7 +391,7 @@ async function loadBoard(
   }
 }
 
-async function loadBook(folderPath: string): Promise<{ title: string; targets: Target[] }> {
+export async function loadBook(folderPath: string): Promise<{ title: string; targets: Target[] }> {
   let text: string;
   try {
     text = await readFile(join(folderPath, 'book-manifest.json'), 'utf8');
@@ -434,7 +434,7 @@ async function loadBook(folderPath: string): Promise<{ title: string; targets: T
   };
 }
 
-async function loadMatchingChapter(
+export async function loadMatchingChapter(
   folderPath: string,
   sectionId: string,
   boardHash: string,
@@ -498,7 +498,7 @@ function reviewPrompt(target: Target, previous: Rejection | undefined): string {
     'Rewrite the board into continuous chapter prose. Keep every rule, number, warning, and mechanism.',
     'Copy each board code listing into a code block with the source spelling unchanged.',
     'Keep each board figure as a figure block with the same caption, page, and file. Do not invent a figure.',
-    'Additions are only callout blocks: added (important gap), current-practice (a better technique used now), added-example (an extra example). Never blend an addition into prose as if the original book said it.',
+    'Additions are only callout blocks: added (important gap), current-practice (a better technique used now), added-example (an extra example). Never blend an addition into prose as if the original document said it.',
     'Omit an addition the reviewer cannot state confidently. Do not invent a citation.',
     'Reply with only the chapter JSON. schemaVersion is 1. Text only. No images.',
     'blocks is a non-empty array of prose, code, callout, and figure objects.',
@@ -589,7 +589,7 @@ function judgeReply(reply: RunResultLike, target: Target, attempt: number): Outc
 }
 
 // The vault module imports Electron's app, which the in-process stand-in tests cannot load.
-async function readApiKey(): Promise<string> {
+export async function readApiKey(): Promise<string> {
   if (process.env.BOOK_DISTILLER_STANDIN_AGENT) {
     return 'stand-in';
   }

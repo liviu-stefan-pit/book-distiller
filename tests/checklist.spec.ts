@@ -77,7 +77,7 @@ async function openChecklist(app: ElectronApplication, window: Page, folder: str
   await openSettings(window);
   await expect(window.getByText(folder)).toBeVisible();
   await window.getByRole('button', { name: 'Start' }).click();
-  await expect(window.getByRole('dialog', { name: 'Slices' })).toBeVisible();
+  await expect(window.getByRole('dialog', { name: 'Sections' })).toBeVisible();
 }
 
 async function dropPdf(window: Page, pdfPath: string, fileName: string): Promise<void> {
@@ -92,7 +92,7 @@ async function dropPdf(window: Page, pdfPath: string, fileName: string): Promise
       const file = new File([data], name, { type: 'application/pdf' });
       const transfer = new DataTransfer();
       transfer.items.add(file);
-      const target = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a PDF');
+      const target = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a document');
       if (!target) {
         throw new Error('missing drop target');
       }
@@ -148,7 +148,7 @@ test('start opens the booklet checklist with the slicer cuts', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'book-distiller-'));
   const { app, window, folder } = await launchApp(dir);
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
     await dropPdf(window, path.join(process.cwd(), 'fixtures/booklet.pdf'), 'booklet.pdf');
     await openChecklist(app, window, folder);
     const rows = window.getByRole('listitem');
@@ -171,7 +171,7 @@ test('a heading longer than 6 pages splits into chunks of 6', async () => {
       doc.outline.addItem('Chapter');
       addTextPages(doc, 8, readable);
     });
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(pdfPath);
     await openChecklist(app, window, folder);
     const rows = window.getByRole('listitem');
@@ -209,7 +209,7 @@ test('a longer heading splits on its children before chunking', async () => {
       writePage(doc);
       writeFollowingPages(doc, 2);
     });
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(pdfPath);
     await openChecklist(app, window, folder);
     const rows = window.getByRole('listitem');
@@ -238,7 +238,7 @@ test('pages outside the outline start unchecked and stay within 6 pages', async 
       writePage(doc);
       writeFollowingPages(doc, 1);
     });
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(pdfPath);
     await openChecklist(app, window, folder);
     const rows = window.getByRole('listitem');
@@ -266,7 +266,7 @@ test('a PDF with no outline becomes 4-page windows', async () => {
       doc.addPage();
       writePage(doc);
     });
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(pdfPath);
     await openChecklist(app, window, folder);
     const rows = window.getByRole('listitem');
@@ -306,7 +306,7 @@ test('front matter starts unchecked and a technical heading starts checked', asy
         writePage(doc);
       });
     });
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(pdfPath);
     await openChecklist(app, window, folder);
     const rows = window.getByRole('listitem');
@@ -336,7 +336,7 @@ test('slices keep separate checkboxes when their ids would collide', async () =>
       doc.outline.addItem('Chapter');
       writePage(doc);
     });
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(pdfPath);
     await openChecklist(app, window, folder);
     const rows = window.getByRole('listitem');
@@ -355,14 +355,14 @@ test('the checklist says how many slices and pages Confirm will send', async () 
   const dir = await mkdtemp(path.join(tmpdir(), 'book-distiller-'));
   const { app, window, folder } = await launchApp(dir);
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
     await dropPdf(window, path.join(process.cwd(), 'fixtures/booklet.pdf'), 'booklet.pdf');
     await openChecklist(app, window, folder);
-    const dialog = window.getByRole('dialog', { name: 'Slices' });
+    const dialog = window.getByRole('dialog', { name: 'Sections' });
     const rows = dialog.getByRole('listitem');
     const confirm = dialog.getByRole('button', { name: 'Confirm' });
     const sentence = (text: string) => dialog.getByText(text, { exact: true });
-    await expect(sentence('Confirm will send 2 slices, 3 pages.')).toBeVisible();
+    await expect(sentence('Confirm will send 2 sections, 3 pages.')).toBeVisible();
     await expect(confirm).toBeEnabled();
     const above = await dialog.evaluate((element) => {
       const line = [...element.querySelectorAll('p')].find((item) => item.textContent?.startsWith('Confirm will send'));
@@ -375,18 +375,18 @@ test('the checklist says how many slices and pages Confirm will send', async () 
     expect(above).toBe(true);
 
     await rows.nth(2).getByRole('checkbox').click();
-    await expect(sentence('Confirm will send 1 slice, 1 page.')).toBeVisible();
+    await expect(sentence('Confirm will send 1 section, 1 page.')).toBeVisible();
     await rows.nth(2).getByRole('checkbox').click();
     await rows.nth(1).getByRole('checkbox').click();
-    await expect(sentence('Confirm will send 1 slice, 2 pages.')).toBeVisible();
+    await expect(sentence('Confirm will send 1 section, 2 pages.')).toBeVisible();
     await rows.nth(0).getByRole('checkbox').click();
-    await expect(sentence('Confirm will send 2 slices, 3 pages.')).toBeVisible();
+    await expect(sentence('Confirm will send 2 sections, 3 pages.')).toBeVisible();
     await rows.nth(0).getByRole('checkbox').click();
     await rows.nth(2).getByRole('checkbox').click();
-    await expect(sentence('Confirm will send 0 slices, 0 pages.')).toBeVisible();
+    await expect(sentence('Confirm will send 0 sections, 0 pages.')).toBeVisible();
     await expect(confirm).toBeDisabled();
     await rows.nth(0).getByRole('checkbox').click();
-    await expect(sentence('Confirm will send 1 slice, 1 page.')).toBeVisible();
+    await expect(sentence('Confirm will send 1 section, 1 page.')).toBeVisible();
     await expect(confirm).toBeEnabled();
   } finally {
     await app.close();
@@ -398,7 +398,7 @@ test('toggling a slice leaves the page range the slicer chose', async () => {
   const dir = await mkdtemp(path.join(tmpdir(), 'book-distiller-'));
   const { app, window, folder } = await launchApp(dir);
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
     await dropPdf(window, path.join(process.cwd(), 'fixtures/booklet.pdf'), 'booklet.pdf');
     await openChecklist(app, window, folder);
     const preface = window.getByRole('listitem').nth(0);
@@ -454,7 +454,7 @@ test('confirm shows the first board in the viewer and creates a missing folder',
       https.get = fail('https.get') as typeof https.get;
       globalThis.fetch = fail('fetch') as typeof fetch;
     });
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(path.join(process.cwd(), 'fixtures/booklet.pdf'));
     await saveKeyAndModel(window);
     await chooseLaunchFolder(app, window, notes);
@@ -502,11 +502,11 @@ test('a long outline stays inside the window and scrolls', async () => {
       BrowserWindow.getAllWindows()[0]?.setContentSize(520, 420);
     });
     await expect.poll(() => window.evaluate(() => (globalThis as unknown as Window).innerHeight)).toBeLessThanOrEqual(420);
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(pdfPath);
     await openChecklist(app, window, folder);
 
-    const dialog = window.getByRole('dialog', { name: 'Slices' });
+    const dialog = window.getByRole('dialog', { name: 'Sections' });
     const confirm = dialog.getByRole('button', { name: 'Confirm' });
     const rows = dialog.getByRole('listitem');
     await expect(rows).toHaveCount(40);
@@ -568,7 +568,7 @@ test('a non-empty folder is the output and this book opens', async () => {
   const { app, window } = await launchApp(dir, { BOOK_DISTILLER_AGENT_LOG: agentLog });
   const start = window.getByRole('button', { name: 'Start' });
   try {
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(booklet);
     await saveKeyAndModel(window);
     await expect(start).toBeDisabled();

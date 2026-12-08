@@ -171,7 +171,7 @@ async function openReadyBook(
 ): Promise<void> {
   await saveKey(window);
   await closeSettings(window);
-  await chooseDirectory(app, window, folder, 'Open book');
+  await chooseDirectory(app, window, folder, 'Open project');
   await expect(window.getByRole('region', { name: 'Viewer' })).toBeVisible();
 }
 
@@ -204,7 +204,7 @@ test('Compose is absent on the launchpad and writes the PDF the reader can open'
     await first.window.getByRole('button', { name: 'Compose' }).click();
     const sheet = first.window.getByRole('dialog', { name: 'Compose' });
     await expect(sheet).toBeVisible();
-    await expect(sheet).toContainText('The book is ready.');
+    await expect(sheet).toContainText('The document is ready.');
     await expect(sheet).toContainText('1 of 1 pages');
     await expect(sheet).toContainText('1,500 tokens');
     await expect(sheet.getByRole('listitem').filter({ hasText: 'A numbered rule' })).toContainText('Done');
@@ -221,7 +221,7 @@ test('Compose is absent on the launchpad and writes the PDF the reader can open'
     await first.window.getByRole('button', { name: 'Open PDF' }).click();
     await expect.poll(async () => logText(openLog)).toContain(composedPdf);
     await first.window.getByRole('button', { name: 'Compose' }).click();
-    await expect(first.window.getByRole('dialog', { name: 'Compose' })).toContainText('The book is ready.');
+    await expect(first.window.getByRole('dialog', { name: 'Compose' })).toContainText('The document is ready.');
     expect(sendCount(await logText(eventsLog))).toBe(afterFirst);
   } finally {
     await first.app.close();
@@ -232,7 +232,7 @@ test('Compose is absent on the launchpad and writes the PDF the reader can open'
     BOOK_DISTILLER_AGENT_EVENTS: relaunchLog,
   });
   try {
-    await chooseDirectory(second.app, second.window, book, 'Open book');
+    await chooseDirectory(second.app, second.window, book, 'Open project');
     await expect(second.window.getByRole('button', { name: 'Open PDF' })).toBeVisible();
     expect(sendCount(await logText(relaunchLog))).toBe(0);
   } finally {
@@ -257,7 +257,7 @@ test('a first reply that is not chapter JSON is retried then the book is ready',
     await openReadyBook(app, window, book);
     await window.getByRole('button', { name: 'Compose' }).click();
     const sheet = window.getByRole('dialog', { name: 'Compose' });
-    await expect(sheet).toContainText('The book is ready.');
+    await expect(sheet).toContainText('The document is ready.');
     expect(sendCount(await logText(eventsLog))).toBe(2);
   } finally {
     await app.close();

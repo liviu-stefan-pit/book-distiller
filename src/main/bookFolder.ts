@@ -8,7 +8,7 @@ export type FolderChoice =
   | { status: 'canceled' }
   | { status: 'refused'; message: string };
 
-const unreadable = 'This book folder could not be read.';
+const unreadable = 'This project folder could not be read.';
 const reserved = new Set([
   'con',
   'prn',
@@ -73,7 +73,7 @@ export async function resolveBookFolder(outputPath: string, pdfPath: string, tit
       return candidate;
     }
   }
-  throw new Error('Could not create a book folder.');
+  throw new Error('Could not create a project folder.');
 }
 
 async function pickDirectory(): Promise<string | undefined> {

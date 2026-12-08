@@ -1,18 +1,21 @@
 import { app, BrowserWindow, ipcMain, shell } from 'electron';
 import { access, appendFile, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { chooseExistingBook, chooseOutputFolder, resolveBookFolder } from './bookFolder';
 import { composedPdfReady } from './bookManifest';
 import { composeBook, type ComposeInput } from './compose';
 import { forgetApiKey, loadSession, rememberFolder, rememberModel, saveApiKey } from './apiKey';
 import { distillQueue, openBook, redoSlice, requestCancel, writeChecks, type DistillInput } from './distill';
 import { disposeAgent, hasHeldState, onTokenTotal } from './heldAgent';
+import { compareVersions, type CompareInput } from './compare';
+import { exportDocument, type ExportFormat } from './exportDocument';
 import { importDocument } from './importDocument';
 import { inspectPdf } from './inspectPdf';
 import type { ModelParameterValue } from '../modelSelection';
+import { readReviews, reviewDocument } from './review';
 import { slicePdf } from './slicePdf';
 
-const noComposedPdf = 'This book has no composed PDF.';
+const noComposedPdf = 'This project has no composed PDF.';
 
 async function openComposedPdf(folderPath: string): Promise<string> {
   const pdfPath = join(folderPath, 'composed.pdf');
@@ -38,6 +41,21 @@ async function openComposedPdf(folderPath: string): Promise<string> {
     return '';
   }
   return shell.openPath(pdfPath);
+}
+
+// Shows a file the app wrote, selected in its folder. Only a file inside the document folder is shown.
+async function revealFile(folderPath: string, filePath: string): Promise<void> {
+  const root = resolve(folderPath);
+  const target = resolve(filePath);
+  if (typeof folderPath !== 'string' || folderPath === '' || !target.startsWith(`${root}${sep}`)) {
+    return;
+  }
+  const openLog = process.env.BOOK_DISTILLER_OPEN_LOG;
+  if (openLog) {
+    await appendFile(openLog, `${target}\n`, 'utf8');
+    return;
+  }
+  shell.showItemInFolder(target);
 }
 
 // The window shows a board figure from the book folder; the data URL never goes back into a board file.
@@ -178,6 +196,27 @@ void app.whenReady().then(() => {
         event.sender.send('compose-progress', runId, progress);
       }),
     ),
+  );
+  ipcMain.handle('review', (event, input: ComposeInput, runId: number) =>
+    oneJob(() =>
+      reviewDocument(checkedInput(input), (progress) => {
+        event.sender.send('compose-progress', runId, progress);
+      }),
+    ),
+  );
+  ipcMain.handle('read-reviews', (_event, folderPath: string) => readReviews(String(folderPath)));
+  ipcMain.handle('compare', (event, input: CompareInput, runId: number) =>
+    oneJob(() =>
+      compareVersions(checkedInput(input), (progress) => {
+        event.sender.send('compose-progress', runId, progress);
+      }),
+    ),
+  );
+  ipcMain.handle('export-document', (_event, folderPath: string, format: ExportFormat) =>
+    oneJob(() => exportDocument(String(folderPath), format)),
+  );
+  ipcMain.handle('reveal-file', (_event, folderPath: string, filePath: string) =>
+    revealFile(folderPath, String(filePath)),
   );
   ipcMain.handle('open-composed-pdf', (_event, folderPath: string) => openComposedPdf(folderPath));
   ipcMain.handle('read-figure', (_event, folderPath: string, file: string) => readFigure(folderPath, file));

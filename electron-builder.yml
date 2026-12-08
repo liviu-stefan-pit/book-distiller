@@ -1,11 +1,19 @@
-appId: app.book-distiller
-productName: Book Distiller
+appId: app.doc-distiller
+productName: Doc Distiller
+copyright: Copyright © 2026
 directories:
   output: release
+  buildResources: build
 npmRebuild: false
 files:
   - "**/*"
-  - "out/**/*"
+  - "!src"
+  - "!release"
+  - "!build"
+  - "!fixtures"
+  - "!tests"
+  - "!docs"
+  - "!.scratch"
 asarUnpack:
   - "**/*.node"
   - "**/icudtl.dat"
@@ -13,7 +21,17 @@ asarUnpack:
   - "**/node_modules/@napi-rs/canvas-win32-x64-msvc/**"
   - "**/node_modules/@myriaddreamin/typst-ts-node-compiler-win32-x64-msvc/**"
 win:
+  icon: build/icon.png
   signAndEditExecutable: false
   target:
+    - nsis
     - portable
-    - dir
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: "${productName} Setup ${version}.${ext}"
+  shortcutName: Doc Distiller
+  uninstallDisplayName: Doc Distiller
+portable:
+  artifactName: "${productName} ${version} Portable.${ext}"

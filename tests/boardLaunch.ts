@@ -130,7 +130,7 @@ export async function launchReady(
   await openSettings(window);
   await expect(window.getByText(output)).toBeVisible();
   await window.getByRole('button', { name: 'Start' }).click();
-  await expect(window.getByRole('dialog', { name: 'Slices' })).toBeVisible();
+  await expect(window.getByRole('dialog', { name: 'Sections' })).toBeVisible();
   await expect(window.getByRole('button', { name: 'Confirm' })).toBeEnabled();
   return { app, window, folder };
 }

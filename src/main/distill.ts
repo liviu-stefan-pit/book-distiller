@@ -114,7 +114,7 @@ export type OpenBookResult =
   | { status: 'empty' }
   | { status: 'refused'; message: string };
 
-const unreadableBook = 'This book folder could not be read.';
+const unreadableBook = 'This project folder could not be read.';
 
 let replyIndex = 0;
 
@@ -390,23 +390,23 @@ const pointFieldRule =
 const codeFieldRule =
   'A code block has title, language, page, source, and notes. notes is an array of objects with lines and why.';
 const figureRule =
-  "A figure is a diagram, table, or picture on the page that teaches, not a code listing and not ordinary prose. figures is an array. Each figure has caption, page, and crop. caption is the book's caption when the page has one, otherwise a short name of the picture. page is the PDF page index. crop is the picture's box on that page image, from the top left, as fractions x, y, width, and height, each from 0 to 1. Omit figures when the slice has no such picture.";
+  "A figure is a diagram, table, or picture on the page that teaches, not a code listing and not ordinary prose. figures is an array. Each figure has caption, page, and crop. caption is the document's caption when the page has one, otherwise a short name of the picture. page is the PDF page index. crop is the picture's box on that page image, from the top left, as fractions x, y, width, and height, each from 0 to 1. Omit figures when the slice has no such picture.";
 
 function instructions(pageStart: number, pageEnd: number): string {
   return [
     keepEveryTechnicalDetail,
-    "It keeps the book's own example on the point it illustrates.",
+    "It keeps the document's own example on the point it illustrates.",
     `The attached images are PDF pages ${pageStart} through ${pageEnd}, in order. Image 1 is PDF page ${pageStart}.`,
     'The image is the authority for what the page means. The text layer is the authority for code spelling when it agrees with the image.',
-    "Include the book's code when that code teaches, with its page, language, and short line notes. Those notes are the agent's words. Copy that code from the text layer when the text matches the page, and from the image otherwise.",
+    "Include the document's code when that code teaches, with its page, language, and short line notes. Those notes are the agent's words. Copy that code from the text layer when the text matches the page, and from the image otherwise.",
     'It leaves out conversational filler, anecdotes that teach no rule, historical trivia, and repeated intros.',
     'Cite the PDF page index from the --- PAGE N --- stamps and from the image order. A printed folio in the corner is not a citation.',
     pageStampRule,
-    'It adds no example the book did not write.',
+    'It adds no example the document did not write.',
     'Reply with only the board JSON.',
     'schemaVersion is 1.',
     'Each point kind is must-remember, mechanics, or useful-later.',
-    'example is present only when the book illustrates that point.',
+    'example is present only when the document illustrates that point.',
     pointFieldRule,
     codeFieldRule,
     figureRule,

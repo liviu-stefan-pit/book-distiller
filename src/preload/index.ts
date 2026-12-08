@@ -3,6 +3,9 @@ import type { FolderChoice } from '../main/bookFolder';
 import type { SaveKeyResult, Session } from '../main/apiKey';
 import type { ComposeInput, ComposeProgress } from '../main/compose';
 import type { DistillInput, DistillResult, DistillSlice, OpenBookResult, RedoResult } from '../main/distill';
+import type { CompareInput, CompareResult } from '../main/compare';
+import type { ExportFormat, ExportResult } from '../main/exportDocument';
+import type { SectionReview } from '../main/review';
 import type { ImportResult } from '../main/importDocument';
 import type { PdfDecision } from '../main/inspectPdf';
 import type { ModelParameterValue, ModelSelection } from '../modelSelection';
@@ -39,6 +42,16 @@ contextBridge.exposeInMainWorld('bookDistiller', {
     ipcRenderer.invoke('redo', input, sectionId, runId),
   compose: (input: ComposeInput, runId: number): Promise<ComposeProgress> =>
     ipcRenderer.invoke('compose', input, runId),
+  review: (input: ComposeInput, runId: number): Promise<ComposeProgress> =>
+    ipcRenderer.invoke('review', input, runId),
+  readReviews: (folderPath: string): Promise<Record<string, SectionReview>> =>
+    ipcRenderer.invoke('read-reviews', folderPath),
+  compare: (input: CompareInput, runId: number): Promise<CompareResult> =>
+    ipcRenderer.invoke('compare', input, runId),
+  exportDocument: (folderPath: string, format: ExportFormat): Promise<ExportResult> =>
+    ipcRenderer.invoke('export-document', folderPath, format),
+  revealFile: (folderPath: string, filePath: string): Promise<void> =>
+    ipcRenderer.invoke('reveal-file', folderPath, filePath),
   openComposedPdf: (folderPath: string): Promise<string> => ipcRenderer.invoke('open-composed-pdf', folderPath),
   readFigure: (folderPath: string, file: string): Promise<string> =>
     ipcRenderer.invoke('read-figure', folderPath, file),

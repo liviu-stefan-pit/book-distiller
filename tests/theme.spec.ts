@@ -27,10 +27,10 @@ function radiusAtMost14OrPill(radius: string): boolean {
 test('the window uses a solid dark surface', async () => {
   const { app, window } = await launchApp();
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
     const surface = await window.evaluate(() => {
       const root = document.getElementById('root');
-      const label = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a PDF');
+      const label = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a document');
       const target = label?.closest('.drop') ?? null;
       const button = document.querySelector('button');
       if (!root || !target || !button) {

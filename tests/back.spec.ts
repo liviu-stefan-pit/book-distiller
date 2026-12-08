@@ -65,7 +65,7 @@ async function dropPdf(window: Page, pdfPath: string, fileName: string): Promise
       const file = new File([data], name, { type: 'application/pdf' });
       const transfer = new DataTransfer();
       transfer.items.add(file);
-      const target = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a PDF');
+      const target = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a document');
       if (!target) {
         throw new Error('missing drop target');
       }
@@ -130,18 +130,18 @@ test('Back from an open book returns to the launchpad and keeps the book folder'
   const { app, window } = await launch(dir);
   try {
     await expect(window.getByRole('button', { name: 'Back' })).toHaveCount(0);
-    await expect(window.getByRole('button', { name: 'Open book' })).toBeVisible();
-    await chooseDirectory(app, window, book, 'Open book');
+    await expect(window.getByRole('button', { name: 'Open project' })).toBeVisible();
+    await chooseDirectory(app, window, book, 'Open project');
     await expect(window.getByRole('region', { name: 'Viewer' })).toBeVisible();
     await expect(window.getByRole('heading', { name: 'Flush the log before memory' })).toBeVisible();
     await expect(window.getByRole('button', { name: 'Back' })).toBeVisible();
     await window.getByRole('button', { name: 'Back' }).click();
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
-    await expect(window.getByRole('button', { name: 'Open book' })).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
+    await expect(window.getByRole('button', { name: 'Open project' })).toBeVisible();
     await expect(window.getByRole('heading', { name: 'Flush the log before memory' })).toHaveCount(0);
     await expect(window.getByRole('region', { name: 'Viewer' })).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Back' })).toHaveCount(0);
-    await expect(window).toHaveTitle('Book Distiller');
+    await expect(window).toHaveTitle('Doc Distiller');
     expect(await readFile(path.join(book, 'book-manifest.json'), 'utf8')).toContain('"title": "Distiller Booklet"');
   } finally {
     await app.close();
@@ -155,20 +155,20 @@ test('Back from the checklist returns to the launchpad', async () => {
   await mkdir(folder);
   const { app, window } = await launch(dir);
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
     await dropPdf(window, booklet, 'booklet.pdf');
     await saveKey(window);
     await chooseDirectory(app, window, folder, 'Choose a folder');
     await openSettings(window);
     await expect(window.getByText(folder)).toBeVisible();
     await window.getByRole('button', { name: 'Start' }).click();
-    await expect(window.getByRole('dialog', { name: 'Slices' })).toBeVisible();
+    await expect(window.getByRole('dialog', { name: 'Sections' })).toBeVisible();
     await expect(window.getByRole('button', { name: 'Back' })).toBeVisible();
     await window.getByRole('button', { name: 'Back' }).click();
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
-    await expect(window.getByRole('dialog', { name: 'Slices' })).toHaveCount(0);
+    await expect(window.getByText('Drop a document')).toBeVisible();
+    await expect(window.getByRole('dialog', { name: 'Sections' })).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Back' })).toHaveCount(0);
-    await expect(window).toHaveTitle('Book Distiller');
+    await expect(window).toHaveTitle('Doc Distiller');
   } finally {
     await app.close();
     await rm(dir, { recursive: true, force: true });

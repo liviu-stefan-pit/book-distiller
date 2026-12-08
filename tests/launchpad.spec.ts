@@ -31,7 +31,7 @@ async function dropPdf(window: Page, pdfPath: string, fileName: string): Promise
       const file = new File([data], name, { type: 'application/pdf' });
       const transfer = new DataTransfer();
       transfer.items.add(file);
-      const target = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a PDF');
+      const target = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a document');
       if (!target) {
         throw new Error('missing drop target');
       }
@@ -44,9 +44,9 @@ async function dropPdf(window: Page, pdfPath: string, fileName: string): Promise
 test('the drop target is a tall well', async () => {
   const { app, window } = await launchApp();
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
     const height = await window.evaluate(() => {
-      const label = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a PDF');
+      const label = [...document.querySelectorAll('body *')].find((element) => element.textContent === 'Drop a document');
       const target = label?.closest('.drop') ?? null;
       if (!target) {
         throw new Error('missing drop target');
@@ -62,7 +62,7 @@ test('the drop target is a tall well', async () => {
 test('dropping the booklet shows its title and page count', async () => {
   const { app, window } = await launchApp();
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
     await dropPdf(window, path.join(process.cwd(), 'fixtures/booklet.pdf'), 'booklet.pdf');
     await expect(window.getByText('Distiller Booklet')).toBeVisible();
     await expect(window.getByText('4 pages')).toBeVisible();
@@ -81,8 +81,8 @@ test('an empty launchpad asks for a PDF and keeps Start off', async () => {
     BOOK_DISTILLER_USER_DATA: userData,
   });
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
-    await expect(window.getByText('Choose a PDF.', { exact: true })).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
+    await expect(window.getByText('Choose a document.', { exact: true })).toBeVisible();
     await expect(window.getByRole('button', { name: 'Start' })).toBeDisabled();
   } finally {
     await app.close();
@@ -93,14 +93,14 @@ test('an empty launchpad asks for a PDF and keeps Start off', async () => {
 test('a PDF with too little text says so and does not ask for a PDF', async () => {
   const { app, window } = await launchApp();
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
     await dropPdf(window, path.join(process.cwd(), 'fixtures/mostly-page-numbers.pdf'), 'mostly-page-numbers.pdf');
     await expect(window.getByText('This PDF has too little text to read.', { exact: true })).toBeVisible();
     await expect(window.getByText('This file is incompatible.')).toHaveCount(0);
-    await expect(window.getByText('Choose a PDF.', { exact: true })).toHaveCount(0);
+    await expect(window.getByText('Choose a document.', { exact: true })).toHaveCount(0);
     await expect(window.getByText('Scanned Notes')).toHaveCount(0);
     await expect(window.getByText(/\d+ pages?/)).toHaveCount(0);
-    await expect(window).toHaveTitle('Book Distiller');
+    await expect(window).toHaveTitle('Doc Distiller');
   } finally {
     await app.close();
   }
@@ -109,7 +109,7 @@ test('a PDF with too little text says so and does not ask for a PDF', async () =
 test('an accepted PDF with no title shows the file name', async () => {
   const { app, window } = await launchApp();
   try {
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
+    await expect(window.getByText('Drop a document')).toBeVisible();
     await dropPdf(window, path.join(process.cwd(), 'fixtures/untitled.pdf'), 'untitled.pdf');
     await expect(window.getByText('untitled.pdf')).toBeVisible();
     await expect(window.getByText('1 page')).toBeVisible();
@@ -122,7 +122,7 @@ test('an accepted PDF with no title shows the file name', async () => {
 test('choosing the booklet shows its title and page count', async () => {
   const { app, window } = await launchApp();
   try {
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await window.locator('input[type=file]').setInputFiles(path.join(process.cwd(), 'fixtures/booklet.pdf'));
     await expect(window.getByText('Distiller Booklet')).toBeVisible();
     await expect(window.getByText('4 pages')).toBeVisible();
@@ -137,9 +137,9 @@ test('starting the app opens one English drop zone', async () => {
   try {
     expect(app.windows()).toHaveLength(1);
     await expect(window.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(window).toHaveTitle('Book Distiller');
-    await expect(window.getByText('Drop a PDF')).toBeVisible();
-    await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
+    await expect(window).toHaveTitle('Doc Distiller');
+    await expect(window.getByText('Drop a document')).toBeVisible();
+    await expect(window.getByText('Choose a file', { exact: true })).toBeVisible();
     await expect(window.getByRole('button', { name: 'Start' })).toBeVisible();
     await expect(window.getByRole('button', { name: 'Settings' })).toBeVisible();
     await expect(window.getByLabel('API key')).toHaveCount(0);

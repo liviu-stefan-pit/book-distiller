@@ -29,6 +29,9 @@ jobs:
 
       - run: npm run typecheck
 
+      - name: Run the checks
+        run: npm test
+
       - run: npm run pack:release
 
       - uses: softprops/action-gh-release@v2

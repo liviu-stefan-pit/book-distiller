@@ -1,7 +1,10 @@
 {
   "name": "book-distiller",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Turn long technical documents into checked notes, find what is out of date, and publish the update.",
+  "author": "Doc Distiller",
+  "license": "MIT",
   "type": "module",
   "main": "out/main/index.js",
   "scripts": {
@@ -10,7 +13,7 @@
     "test": "electron-vite build && playwright test",
     "typecheck": "tsc --noEmit",
     "pack": "electron-vite build && electron-builder --win portable dir",
-    "pack:release": "electron-vite build && electron-builder --win portable"
+    "pack:release": "electron-vite build && electron-builder --win nsis portable -c.win.signAndEditExecutable=true"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.1",
