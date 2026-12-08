@@ -1,14 +1,16 @@
 import type { FolderChoice } from '../main/bookFolder';
-import type { SaveKeyResult, Session } from '../main/cursorKey';
+import type { SaveKeyResult, Session } from '../main/apiKey';
 import type { ComposeInput, ComposeProgress } from '../main/compose';
 import type { DistillInput, DistillResult, DistillSlice, OpenBookResult, RedoResult } from '../main/distill';
+import type { ImportResult } from '../main/importDocument';
 import type { PdfDecision } from '../main/inspectPdf';
 import type { ModelParameterValue, ModelSelection } from '../modelSelection';
 import type { Slice } from '../main/slicePdf';
 
 export interface BookDistillerApi {
   pathForFile: (file: File) => string;
-  inspectPdf: (data: Uint8Array, fileName: string, pdfPath: string) => Promise<PdfDecision>;
+  importDocument: (data: Uint8Array, fileName: string, filePath: string) => Promise<ImportResult>;
+  inspectPdf: (data: Uint8Array, fileName: string) => Promise<PdfDecision>;
   slicePdf: (data: Uint8Array) => Promise<Slice[]>;
   chooseFolder: () => Promise<FolderChoice>;
   chooseBook: () => Promise<FolderChoice>;

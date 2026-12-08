@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { ModelParameterValue } from '../modelSelection';
 import { composedPdfReady, nextManifestText } from './bookManifest';
-import { readCursorKey } from './cursorKey';
+import { readApiKey } from './apiKey';
 import {
   acquireSlotWorkspace,
   agentConcurrency,
@@ -503,7 +503,7 @@ async function nextReply(
     replyIndex += 1;
     return { text: typeof reply === 'string' ? reply : '' };
   }
-  const apiKey = await readCursorKey();
+  const apiKey = await readApiKey();
   const result = await sendOnSlot(slot, apiKey, modelId, modelParams, {
     text: prompt,
     images: images.map((image) => ({

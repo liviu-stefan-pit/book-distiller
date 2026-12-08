@@ -593,8 +593,8 @@ async function readApiKey(): Promise<string> {
   if (process.env.BOOK_DISTILLER_STANDIN_AGENT) {
     return 'stand-in';
   }
-  const { readCursorKey } = await import('./cursorKey');
-  return readCursorKey();
+  const vault = await import('./apiKey');
+  return vault.readApiKey();
 }
 
 async function askAgent(

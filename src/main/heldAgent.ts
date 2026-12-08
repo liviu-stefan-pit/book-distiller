@@ -184,13 +184,8 @@ async function createAgent(options: CreateAgentOptions): Promise<AgentLike> {
     const { createStandInAgent } = await import('./standInAgent');
     return createStandInAgent(standIn, options);
   }
-  const { Agent } = await import('@cursor/sdk');
-  return (await Agent.create({
-    apiKey: options.apiKey,
-    model: modelSelection(options.modelId, options.modelParams),
-    local: { cwd: options.cwd, enableAgentRetries: false },
-    tools: [],
-  })) as unknown as AgentLike;
+  const { createClaudeAgent } = await import('./claudeAgent');
+  return createClaudeAgent(options);
 }
 
 async function ensureAgent(

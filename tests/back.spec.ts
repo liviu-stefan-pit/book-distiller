@@ -36,7 +36,7 @@ async function launch(
 
 async function saveKey(window: Page): Promise<void> {
   await openSettings(window);
-  await window.getByLabel('Cursor key').fill(secret);
+  await window.getByLabel('API key').fill(secret);
   await openSettings(window);
   await window.getByRole('button', { name: 'Save' }).click();
   await openSettings(window);

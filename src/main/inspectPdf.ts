@@ -17,7 +17,17 @@ function letterCount(text: string): number {
 
 export async function inspectPdf(bytes: Uint8Array, fileName: string): Promise<PdfDecision> {
   const task = getDocument({ data: new Uint8Array(bytes), verbosity: 0 });
-  const pdf = await task.promise;
+  let pdf: Awaited<typeof task.promise>;
+  try {
+    pdf = await task.promise;
+  } catch (error) {
+    await task.destroy().catch(() => undefined);
+    const locked = error instanceof Error && error.name === 'PasswordException';
+    return {
+      accepted: false,
+      message: locked ? 'This PDF is password-protected. Remove the password first.' : 'This PDF could not be opened.',
+    };
+  }
   try {
     let textPages = 0;
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
@@ -37,7 +47,9 @@ export async function inspectPdf(bytes: Uint8Array, fileName: string): Promise<P
     const info = metadata.info;
     const rawTitle = info && typeof info === 'object' && 'Title' in info ? info.Title : '';
     const title =
-      typeof rawTitle === 'string' && rawTitle.trim() !== '' ? rawTitle.trim() : basename(fileName);
+      typeof rawTitle === 'string' && rawTitle.trim() !== '' && rawTitle.trim() !== 'document.html'
+        ? rawTitle.trim()
+        : basename(fileName);
     return { accepted: true, title, pageCount: pdf.numPages };
   } finally {
     await task.destroy();

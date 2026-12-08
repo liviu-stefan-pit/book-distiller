@@ -1,6 +1,5 @@
-import { app } from 'electron';
-import { spawn } from 'node:child_process';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { app, safeStorage } from 'electron';
+import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import {
@@ -32,11 +31,10 @@ type Settings = {
   folderPath: string;
 };
 
-const vaultResource = 'Book Distiller';
-const vaultUser = 'cursor';
+const defaultModelId = 'claude-opus-5-5';
 let settingsChain = Promise.resolve();
 
-export async function saveCursorKey(apiKey: string): Promise<SaveKeyResult> {
+export async function saveApiKey(apiKey: string): Promise<SaveKeyResult> {
   const listed = await listCatalog(apiKey);
   if ('message' in listed) {
     return { status: 'error', message: listed.message };
@@ -60,7 +58,7 @@ export async function saveCursorKey(apiKey: string): Promise<SaveKeyResult> {
   return { status: 'saved', models: saved.models, modelId: saved.modelId, modelParams: saved.modelParams };
 }
 
-export async function forgetCursorKey(): Promise<void> {
+export async function forgetApiKey(): Promise<void> {
   await removeStoredKey();
   await updateSettings((settings) => {
     settings.models = [];
@@ -81,6 +79,9 @@ export async function rememberModel(modelId: string, modelParams: ModelParameter
 
 /** Keeps the saved model and params only as far as the catalog allows them. */
 function reconcile(settings: Settings): void {
+  if (settings.modelId === '' && settings.models.some((model) => model.id === defaultModelId)) {
+    settings.modelId = defaultModelId;
+  }
   const selection = resolveSelection(settings.models, settings.modelId, settings.modelParams);
   settings.modelId = selection.modelId;
   settings.modelParams = selection.modelParams;
@@ -134,7 +135,7 @@ export async function loadSession(): Promise<Session> {
 /** The live catalog for the stored key, or undefined when it cannot be had. The cached catalog then stays. */
 async function refreshedCatalog(): Promise<CatalogModel[] | undefined> {
   try {
-    const listed = await listCatalog(await readCursorKey());
+    const listed = await listCatalog(await readApiKey());
     return 'models' in listed ? listed.models : undefined;
   } catch {
     return undefined;
@@ -159,23 +160,15 @@ async function listCatalog(apiKey: string): Promise<{ models: CatalogModel[] } |
     }
   }
   try {
-    const { Cursor } = await import('@cursor/sdk');
-    const listed = await Cursor.models.list({ apiKey });
-    const models = parseModelList(
-      listed.map((model) => ({
-        id: model.id,
-        displayName: model.displayName,
-        parameters: model.parameters ?? [],
-        variants: model.variants ?? [],
-      })),
-    );
-    if (!models) {
-      return { message: 'The key could not be saved.' };
+    const { listClaudeModels } = await import('./claudeAgent');
+    const models = await listClaudeModels(apiKey);
+    if (models.length === 0) {
+      return { message: 'This API key has no model that can read pages.' };
     }
     return { models };
   } catch (error) {
-    const message = error instanceof Error && error.message !== '' ? error.message : 'The key could not be saved.';
-    return { message };
+    const { describeApiError } = await import('./claudeAgent');
+    return { message: describeApiError(error) };
   }
 }
 
@@ -185,10 +178,14 @@ async function storeKey(apiKey: string): Promise<void> {
     await writeFile(memoryVaultPath(), JSON.stringify({ key: apiKey }), 'utf8');
     return;
   }
-  await writePasswordVault(apiKey);
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('The key could not be saved.');
+  }
+  await mkdir(app.getPath('userData'), { recursive: true });
+  await writeFile(keyPath(), safeStorage.encryptString(apiKey));
 }
 
-export async function readCursorKey(): Promise<string> {
+export async function readApiKey(): Promise<string> {
   if (process.env.BOOK_DISTILLER_VAULT === 'memory') {
     const body = JSON.parse(await readFile(memoryVaultPath(), 'utf8')) as { key?: unknown };
     if (typeof body.key !== 'string' || body.key === '') {
@@ -196,22 +193,16 @@ export async function readCursorKey(): Promise<string> {
     }
     return body.key;
   }
-  const { code, stdout } = await runPowerShellCapture(`
-$ErrorActionPreference = 'Stop'
-[void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]
-$vault = New-Object Windows.Security.Credentials.PasswordVault
-try {
-  $existing = $vault.Retrieve('${vaultResource}', '${vaultUser}')
-  $existing.RetrievePassword()
-  [Console]::Out.Write($existing.Password)
-} catch {
-  exit 2
-}
-`);
-  if (code !== 0 || stdout === '') {
+  let key = '';
+  try {
+    key = safeStorage.decryptString(await readFile(keyPath()));
+  } catch {
+    key = '';
+  }
+  if (key === '') {
     throw new Error('The key could not be read.');
   }
-  return stdout;
+  return key;
 }
 
 async function keyIsStored(): Promise<boolean> {
@@ -223,23 +214,17 @@ async function keyIsStored(): Promise<boolean> {
       return false;
     }
   }
-  const code = await runPowerShell(`
-$ErrorActionPreference = 'Stop'
-[void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]
-$vault = New-Object Windows.Security.Credentials.PasswordVault
-try {
-  $null = $vault.Retrieve('${vaultResource}', '${vaultUser}')
-} catch {
-  exit 2
-}
-`);
-  if (code === 0) {
+  try {
+    await access(keyPath());
     return true;
-  }
-  if (code === 2) {
+  } catch {
     return false;
   }
-  throw new Error('The key could not be saved.');
+}
+
+// The key is encrypted with the operating system's per-user protection (DPAPI on Windows).
+function keyPath(): string {
+  return join(app.getPath('userData'), 'api-key.bin');
 }
 
 function memoryVaultPath(): string {
@@ -296,7 +281,7 @@ async function storedKey(): Promise<string | undefined> {
   if (!(await keyIsStored())) {
     return undefined;
   }
-  return readCursorKey();
+  return readApiKey();
 }
 
 async function removeStoredKey(): Promise<void> {
@@ -304,7 +289,7 @@ async function removeStoredKey(): Promise<void> {
     await rm(memoryVaultPath(), { force: true });
     return;
   }
-  await removePasswordVault();
+  await rm(keyPath(), { force: true });
 }
 
 function updateSettings(
@@ -325,101 +310,4 @@ function updateSettings(
     () => undefined,
   );
   return run;
-}
-
-async function writePasswordVault(apiKey: string): Promise<void> {
-  const script = `
-$ErrorActionPreference = 'Stop'
-[void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]
-$encoded = [Console]::In.ReadToEnd().Trim()
-$password = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($encoded))
-$vault = New-Object Windows.Security.Credentials.PasswordVault
-$resource = '${vaultResource}'
-$userName = '${vaultUser}'
-$previous = $null
-try {
-  $existing = $vault.Retrieve($resource, $userName)
-  $existing.RetrievePassword()
-  $previous = $existing.Password
-  $vault.Remove($existing)
-} catch {
-  $previous = $null
-}
-try {
-  $created = New-Object Windows.Security.Credentials.PasswordCredential($resource, $userName, $password)
-  $vault.Add($created)
-} catch {
-  if ($null -ne $previous) {
-    $restore = New-Object Windows.Security.Credentials.PasswordCredential($resource, $userName, $previous)
-    try { $vault.Add($restore) } catch { }
-  }
-  exit 1
-}
-`;
-  const code = await runPowerShell(script, Buffer.from(apiKey, 'utf8').toString('base64'));
-  if (code !== 0) {
-    throw new Error('The key could not be saved.');
-  }
-}
-
-async function removePasswordVault(): Promise<void> {
-  const script = `
-$ErrorActionPreference = 'Stop'
-[void][Windows.Security.Credentials.PasswordVault,Windows.Security.Credentials,ContentType=WindowsRuntime]
-$vault = New-Object Windows.Security.Credentials.PasswordVault
-try {
-  $existing = $vault.Retrieve('${vaultResource}', '${vaultUser}')
-} catch {
-  exit 0
-}
-$vault.Remove($existing)
-`;
-  const code = await runPowerShell(script);
-  if (code !== 0) {
-    throw new Error('The key could not be saved.');
-  }
-}
-
-function runPowerShellCapture(script: string): Promise<{ code: number; stdout: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Sta', '-Command', script], {
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-    const chunks: Buffer[] = [];
-    child.stdout?.on('data', (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-    child.stderr?.resume();
-    child.on('error', () => {
-      reject(new Error('The key could not be read.'));
-    });
-    child.on('close', (code) => {
-      resolve({ code: code ?? 1, stdout: Buffer.concat(chunks).toString('utf8') });
-    });
-  });
-}
-
-function runPowerShell(script: string, stdin?: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Sta', '-Command', script], {
-      windowsHide: true,
-      stdio: ['pipe', 'ignore', 'ignore'],
-    });
-    child.on('error', () => {
-      reject(new Error('The key could not be saved.'));
-    });
-    child.on('close', (code) => {
-      resolve(code ?? 1);
-    });
-    if (!child.stdin) {
-      reject(new Error('The key could not be saved.'));
-      return;
-    }
-    if (stdin === undefined) {
-      child.stdin.end();
-      return;
-    }
-    child.stdin.end(stdin);
-  });
 }

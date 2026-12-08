@@ -41,7 +41,7 @@ function missingStepLine(decision: PdfDecision | null, hasKey: boolean, modelId:
     return '';
   }
   if (!hasKey) {
-    return 'Save a Cursor key in Settings.';
+    return 'Save an API key in Settings.';
   }
   if (modelId === '') {
     return 'Choose a model in Settings.';
@@ -648,11 +648,28 @@ export function App() {
   }, [writingId]);
 
   async function openFile(file: File): Promise<void> {
-    const bytes = new Uint8Array(await file.arrayBuffer());
     const filePath = window.bookDistiller.pathForFile(file);
-    const opened = await window.bookDistiller.inspectPdf(bytes, file.name, filePath);
+    let bytes: Uint8Array;
+    let opened: PdfDecision;
+    try {
+      const imported = await window.bookDistiller.importDocument(
+        new Uint8Array(await file.arrayBuffer()),
+        file.name,
+        filePath,
+      );
+      if (imported.status === 'refused') {
+        bytes = new Uint8Array();
+        opened = { accepted: false, message: imported.message };
+      } else {
+        bytes = imported.bytes;
+        opened = await window.bookDistiller.inspectPdf(bytes, file.name);
+      }
+    } catch {
+      bytes = new Uint8Array();
+      opened = { accepted: false, message: 'This file could not be opened.' };
+    }
     setPdfPath(filePath);
-    setPdfBytes(bytes);
+    setPdfBytes(opened.accepted ? bytes : null);
     setPdfMissing(false);
     setShowMissingPdf(false);
     setBookPath('');
@@ -1267,9 +1284,20 @@ export function App() {
             ) : (
               <>
                 <label>
-                  Cursor key
-                  <input value={draftKey} onChange={(event) => setDraftKey(event.target.value)} />
+                  API key
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="sk-ant-…"
+                    value={draftKey}
+                    onChange={(event) => setDraftKey(event.target.value)}
+                  />
                 </label>
+                <p className="hint">
+                  An Anthropic API key from console.anthropic.com. It is encrypted on this computer and sent only to
+                  Anthropic.
+                </p>
                 <button type="button" onClick={() => void saveKey()}>
                   Save
                 </button>
@@ -1366,7 +1394,7 @@ export function App() {
             <p>Drop a PDF</p>
             <label>
               Choose a PDF
-              <input type="file" accept="application/pdf,.pdf" onChange={onChoose} />
+              <input type="file" accept=".pdf,.docx,.md,.markdown,.html,.htm,.txt" onChange={onChoose} />
             </label>
           </div>
           <button type="button" onClick={() => void openSavedBook()}>

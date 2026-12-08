@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { chooseExistingBook, chooseOutputFolder, resolveBookFolder } from './bookFolder';
 import { composedPdfReady } from './bookManifest';
 import { composeBook, type ComposeInput } from './compose';
-import { forgetCursorKey, loadSession, rememberFolder, rememberModel, saveCursorKey } from './cursorKey';
+import { forgetApiKey, loadSession, rememberFolder, rememberModel, saveApiKey } from './apiKey';
 import { distillQueue, openBook, redoSlice, requestCancel, writeChecks, type DistillInput } from './distill';
 import { disposeAgent, hasHeldState, onTokenTotal } from './heldAgent';
+import { importDocument } from './importDocument';
 import { inspectPdf } from './inspectPdf';
 import type { ModelParameterValue } from '../modelSelection';
 import { slicePdf } from './slicePdf';
@@ -52,6 +53,21 @@ async function readFigure(folderPath: string, file: string): Promise<string> {
   }
 }
 
+const sectionIdShape = /^[a-z0-9-]+$/;
+
+// Section ids become file names in the document folder, so nothing shaped like a path gets through.
+function checkedInput<T extends { folderPath: string; slices?: Array<{ id: string }> }>(input: T): T {
+  if (typeof input?.folderPath !== 'string' || input.folderPath === '') {
+    throw new Error('No document folder was given.');
+  }
+  for (const slice of input.slices ?? []) {
+    if (typeof slice?.id !== 'string' || !sectionIdShape.test(slice.id)) {
+      throw new Error('A section id is not valid.');
+    }
+  }
+  return input;
+}
+
 let jobTail: Promise<void> = Promise.resolve();
 
 function oneJob<T>(run: () => Promise<T>): Promise<T> {
@@ -92,6 +108,12 @@ function createWindow(): void {
   window.on('maximize', () => tellMaximized(true));
   window.on('unmaximize', () => tellMaximized(false));
 
+  // The window only ever shows the app's own page. Links and pop-ups go nowhere.
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  window.webContents.on('will-navigate', (event) => {
+    event.preventDefault();
+  });
+
   void window.loadFile(join(import.meta.dirname, '../renderer/index.html'));
 }
 
@@ -102,6 +124,9 @@ void app.whenReady().then(() => {
     }
   });
   ipcMain.handle('inspect-pdf', (_event, data: Uint8Array, fileName: string) => inspectPdf(data, fileName));
+  ipcMain.handle('import-document', (_event, data: Uint8Array, fileName: string, filePath: string) =>
+    importDocument(data, String(fileName), typeof filePath === 'string' ? filePath : ''),
+  );
   ipcMain.handle('slice-pdf', (_event, data: Uint8Array) => slicePdf(data));
   ipcMain.handle('choose-folder', async () => {
     const choice = await chooseOutputFolder();
@@ -117,14 +142,14 @@ void app.whenReady().then(() => {
     resolveBookFolder(outputPath, pdfPath, title),
   );
   ipcMain.handle('save-key', async (_event, apiKey: string) => {
-    const result = await saveCursorKey(apiKey);
+    const result = await saveApiKey(apiKey);
     if (result.status === 'saved') {
       await disposeAgent('key');
     }
     return result;
   });
   ipcMain.handle('forget-key', async () => {
-    await forgetCursorKey();
+    await forgetApiKey();
     await disposeAgent('key');
   });
   ipcMain.handle('session', () => loadSession());
@@ -138,18 +163,18 @@ void app.whenReady().then(() => {
       writeChecks(folderPath, checks),
   );
   ipcMain.handle('redo', (_event, input: DistillInput, sectionId: string, _runId: number) =>
-    oneJob(() => redoSlice(input, sectionId)),
+    oneJob(() => redoSlice(checkedInput(input), sectionId)),
   );
   ipcMain.handle('distill', (event, input: DistillInput, runId: number) =>
     oneJob(() =>
-      distillQueue(input, (slices) => {
+      distillQueue(checkedInput(input), (slices) => {
         event.sender.send('distill-progress', runId, slices);
       }),
     ),
   );
   ipcMain.handle('compose', (event, input: ComposeInput, runId: number) =>
     oneJob(() =>
-      composeBook(input, (progress) => {
+      composeBook(checkedInput(input), (progress) => {
         event.sender.send('compose-progress', runId, progress);
       }),
     ),

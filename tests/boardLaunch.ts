@@ -6,7 +6,7 @@ import path from 'node:path';
 const require = createRequire(import.meta.url);
 const electronPath = require('electron') as string;
 
-export const secret = 'cursor-test-key-alpha';
+export const secret = 'api-test-key-alpha';
 export const example = 'During the outage the log still held the write, and memory did not.';
 
 export async function openSettings(window: Page): Promise<void> {
@@ -114,7 +114,7 @@ export async function launchReady(
   await window.locator('input[type=file]').setInputFiles(path.join(process.cwd(), 'fixtures/booklet.pdf'));
   await expect(window.getByText('Distiller Booklet')).toBeVisible();
   await openSettings(window);
-  await window.getByLabel('Cursor key').fill(secret);
+  await window.getByLabel('API key').fill(secret);
   await openSettings(window);
   await window.getByRole('button', { name: 'Save' }).click();
   await openSettings(window);

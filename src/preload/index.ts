@@ -1,8 +1,9 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { FolderChoice } from '../main/bookFolder';
-import type { SaveKeyResult, Session } from '../main/cursorKey';
+import type { SaveKeyResult, Session } from '../main/apiKey';
 import type { ComposeInput, ComposeProgress } from '../main/compose';
 import type { DistillInput, DistillResult, DistillSlice, OpenBookResult, RedoResult } from '../main/distill';
+import type { ImportResult } from '../main/importDocument';
 import type { PdfDecision } from '../main/inspectPdf';
 import type { ModelParameterValue, ModelSelection } from '../modelSelection';
 import type { Slice } from '../main/slicePdf';
@@ -15,8 +16,10 @@ contextBridge.exposeInMainWorld('bookDistiller', {
       return '';
     }
   },
-  inspectPdf: (data: Uint8Array, fileName: string, pdfPath: string): Promise<PdfDecision> =>
-    ipcRenderer.invoke('inspect-pdf', data, fileName, pdfPath),
+  importDocument: (data: Uint8Array, fileName: string, filePath: string): Promise<ImportResult> =>
+    ipcRenderer.invoke('import-document', data, fileName, filePath),
+  inspectPdf: (data: Uint8Array, fileName: string): Promise<PdfDecision> =>
+    ipcRenderer.invoke('inspect-pdf', data, fileName),
   slicePdf: (data: Uint8Array): Promise<Slice[]> => ipcRenderer.invoke('slice-pdf', data),
   chooseFolder: (): Promise<FolderChoice> => ipcRenderer.invoke('choose-folder'),
   chooseBook: (): Promise<FolderChoice> => ipcRenderer.invoke('choose-book'),

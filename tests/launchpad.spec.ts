@@ -142,7 +142,7 @@ test('starting the app opens one English drop zone', async () => {
     await expect(window.getByText('Choose a PDF', { exact: true })).toBeVisible();
     await expect(window.getByRole('button', { name: 'Start' })).toBeVisible();
     await expect(window.getByRole('button', { name: 'Settings' })).toBeVisible();
-    await expect(window.getByLabel('Cursor key')).toHaveCount(0);
+    await expect(window.getByLabel('API key')).toHaveCount(0);
     await expect(window.getByRole('combobox', { name: 'Model' })).toHaveCount(0);
     await expect(window.getByRole('button', { name: 'Choose a folder' })).toHaveCount(0);
     await expect(window.getByRole('region', { name: 'Viewer' })).toHaveCount(0);
